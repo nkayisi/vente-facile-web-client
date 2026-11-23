@@ -7,7 +7,6 @@ import { getProducts, Product, searchProductByBarcode } from "@/actions/products
 import { CreateProductSuggestion } from "@/components/products/create-product-suggestion";
 import { ScanCameraDialog } from "@/components/sales/scan-camera-dialog";
 import { useDouchette } from "@/hooks/use-douchette";
-import { candidatsDuScan } from "@/lib/pos/douchette";
 import { preRemplissageDeCreation } from "@/lib/products/terme-creation";
 import { getLockedProducts } from "@/actions/inventory.actions";
 import { getOrganizationCurrencies, OrganizationCurrency, getCustomerLoyalty, CustomerLoyalty, getLoyaltyProgram, LoyaltyProgram, getOrganizationSettings, OrganizationSettings } from "@/actions/settings.actions";
@@ -73,6 +72,7 @@ import {
   CircleDollarSign,
   Gift,
   ScanBarcode,
+  Lock,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
@@ -113,10 +113,28 @@ import {
   addableLoose as coreAddableLoose,
   addableSealed as coreAddableSealed,
   lignesEnRupture,
+  candidatsDuScan,
+  etatDeLaCarte,
+  libelleDuBandeau,
+  lieuDeLArticle,
+  prixAvecEquivalent,
+  saleCurrencyTotals,
+  recapitulatifAffiche,
+  montantExigible,
+  montantApresBasculeDevise,
+  manqueAffiche,
+  versActive,
+  versActiveSansDepasser,
+  cagnotteVersPrincipale,
+  libelleDuTaux as libelleDuTauxCore,
+  type AffichageEnDevise,
   type BasketLine,
   type LigneStockee,
 } from "@/lib/pos";
+import { versArticleDeCarte } from "@/lib/pos/carte-produit";
+import { casseDeTitre, getPackaging } from "@vente-facile/core";
 import { verrousDeLaCaisse, type ReponseVerrous } from "@/lib/stock/verrous-caisse";
+import { jourISO } from "@/lib/stock/nombres";
 import { unpackStock } from "@/actions/stock.actions";
 import { usePermissions } from "@/components/auth/permissions-provider";
 import { formatUnitQuantity, pluralizeUnit } from "@/lib/units";
@@ -134,13 +152,13 @@ import { useReceiptPrinter } from "@/hooks/use-receipt-printer";
 import { useOrganization } from "@/components/auth/organization-checker";
 import type { Organization } from "@/actions/organization.actions";
 import { createMoneyHelpers } from "@/lib/currency";
-import {
-  CLE_DEVISE_AFFICHAGE,
-  deviseAffichageValide,
-  devisesAffichables,
-  prixAffiche,
-} from "@/lib/pos/affichage-devise";
 import { accord, pluriel } from "@/lib/accord";
+import {
+  EnregistrementEnCours,
+  VenteEnregistree,
+  type VenteTerminee,
+} from "@/components/sales/apres-vente";
+import { estUnDuplicata } from "@/lib/pos/apres-vente";
 
 /**
  * Défaut serveur, et RIEN DE PLUS.
@@ -484,6 +502,14 @@ export default function POSPage() {
   // Payment dialog
   const [showPaymentDialog, setShowPaymentDialog] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  /**
+   * La vente qu'on vient d'enregistrer, figée au retour du serveur : la boîte
+   * reste ouverte sur elle (monnaie, reçu, duplicata) jusqu'à « Nouvelle vente ».
+   */
+  const [venteTerminee, setVenteTerminee] = useState<VenteTerminee | null>(null);
+  /** Le reçu de cette vente, pour l'imprimer de nouveau sans rien recalculer. */
+  const recuDeLaVente = useRef<SaleReceiptData | null>(null);
+  const [reimpression, setReimpression] = useState(false);
   // Garde anti double-soumission : synchrone, vérifié AVANT toute attente réseau.
   // useState seul ne suffit pas car React batche les mises à jour et un double-clic
   // rapide peut déclencher 2 fois `handlePayment` avant le re-render.
@@ -682,12 +708,6 @@ export default function POSPage() {
   // Get available stock for a product (considering what's already in cart)
   const getAvailableStock = (product: Product) => {
     return product.stock_quantity ?? 0;
-  };
-
-  const getRemainingStock = (product: Product) => {
-    const available = getAvailableStock(product);
-    const inCart = cart.find(item => item.product.id === product.id)?.quantity || 0;
-    return available - inCart;
   };
 
   /** Les verrous d'inventaire de l'entrepôt de la caisse, article par article. */
@@ -1025,12 +1045,6 @@ export default function POSPage() {
   const calculateTax = () => totals().tax;
   const calculateTotal = () => totals().total;
 
-  const getProductLocationLabel = (product: Product) => {
-    const parts: string[] = [];
-    if (product.stock_location?.trim()) parts.push(product.stock_location.trim());
-    if (product.warehouse_name?.trim()) parts.push(product.warehouse_name.trim());
-    return parts.length > 0 ? parts.join(" · ") : "-";
-  };
 
   const maxLoyaltyAmount = () => coreMaxLoyaltyAmount(calculateTotal(), loyaltyProgram);
   const maxUsableLoyalty = () =>
@@ -1065,24 +1079,21 @@ export default function POSPage() {
       }),
     [orgCurrencies, defaultCurrency]
   );
-  const [deviseAffichageBrute, setDeviseAffichageBrute] = useState<string | null>(null);
+  // ┌────────────────────────────────────────────────────────────────────────┐
+  // │ L'ÉQUIVALENT EST TOUJOURS LÀ, ET IL N'Y A PLUS RIEN À CHOISIR.         │
+  // │                                                                        │
+  // │ La rangée « Afficher en » faisait choisir une devise d'affichage,     │
+  // │ gardée par navigateur : le caissier devait savoir qu'elle existait.  │
+  // │ Le prix porte désormais son équivalent dans la première autre devise │
+  // │ active, comme sur le terminal (`prixAvecEquivalent`).                │
+  // └────────────────────────────────────────────────────────────────────────┘
   useEffect(() => {
     try {
-      setDeviseAffichageBrute(localStorage.getItem(CLE_DEVISE_AFFICHAGE));
+      localStorage.removeItem("vf.pos.devise_affichage");
     } catch {
-      // Un navigateur en navigation privée peut refuser : on s'en passe.
+      // Un navigateur qui refuse le stockage n'a rien gardé à effacer.
     }
   }, []);
-  const deviseAffichage = deviseAffichageValide(deviseAffichageBrute, aidesMonnaie);
-  const devisesPossibles = devisesAffichables(aidesMonnaie);
-  const choisirDeviseAffichage = (code: string) => {
-    setDeviseAffichageBrute(code);
-    try {
-      localStorage.setItem(CLE_DEVISE_AFFICHAGE, code);
-    } catch {
-      // Le choix vaut pour la session en cours : c'est un confort, pas une donnée.
-    }
-  };
 
   const getPrimaryCurrency = () => orgCurrencies.find(c => c.is_primary);
   const primaryCode = () => currencies.primary;
@@ -1109,11 +1120,8 @@ export default function POSPage() {
    * « 1 CDF = 0,000435 $ » ne se lit pas : on écrit « 1 USD = 2 300 FC »,
    * quelle que soit la devise reçue. Même règle que le terminal.
    */
-  const libelleDuTaux = (recue: string, facture: string) => {
-    const [forte, faible] =
-      convertAmount(1, recue, facture) >= 1 ? [recue, facture] : [facture, recue];
-    return `1 ${forte} = ${money(convMoney(1, forte, faible), faible)}`;
-  };
+  const libelleDuTaux = (recue: string, facture: string) =>
+    libelleDuTauxCore(recue, facture, convMoney, (m, code) => money(m, code));
 
   /**
    * Les sous-totaux ANNONCÉS, par devise. Une seule entrée quand tout partage
@@ -1146,6 +1154,39 @@ export default function POSPage() {
   const paidInSale = () => tendersIn(tenders, currencies, saleCurrency());
   /** Rétro-compat : plusieurs blocs comparent le payé au total EN PRINCIPALE. */
   const getAmountInPrimary = () => tendersIn(tenders, currencies, primaryCode());
+
+  // ┌────────────────────────────────────────────────────────────────────────┐
+  // │ UNE SEULE DEVISE POUR TOUTE LA FEUILLE : CELLE DU MONTANT REÇU.       │
+  // │                                                                        │
+  // │ Le récapitulatif, le total, ce qu'il manque, la cagnotte et la dette   │
+  // │ se lisent dans la devise que le caissier ENCAISSE. Sans cela il lisait │
+  // │ « 1 150 $ » en encaissant des francs, et convertissait de tête. La     │
+  // │ facture, elle, reste libellée en principale : ceci n'est que de        │
+  // │ l'affichage, et les règles viennent du noyau, comme sur le terminal.  │
+  // └────────────────────────────────────────────────────────────────────────┘
+  const devisesActives = orgCurrencies
+    .filter(c => c.is_active !== false)
+    .map(c => c.currency_code);
+  const deviseActive = () => tenders[0]?.currency || saleCurrency();
+  const enActive = (): AffichageEnDevise => ({
+    deviseFacture: saleCurrency(),
+    deviseActive: deviseActive(),
+    convertirArrondi: convMoney,
+    convertirBrut: convertAmount,
+    decimalesDe: decimalsOf,
+  });
+  /** Un montant de la devise principale, écrit dans la devise active. */
+  const principalEnActive = (montant: number) =>
+    money(versActive(montant, primaryCode(), enActive()), deviseActive());
+  /** Le plus petit montant, dans la devise `vers`, qui SOLDE `totalFacture`. */
+  const exigibleEn = (totalFacture: number, vers: string) =>
+    montantExigible({
+      totalFacture,
+      deviseFacture: saleCurrency(),
+      deviseReglement: vers,
+      convertirBrut: convertAmount,
+      decimalesDe: decimalsOf,
+    });
   /**
    * Sélectionne un client et relit son solde à jour.
    *
@@ -1227,9 +1268,45 @@ export default function POSPage() {
       : 0;
     const netInSale = totalInSale(discount);
     const cur = tenders[0]?.currency || saleCurrency();
-    patchPayment({
-      amount: convMoney(netInSale, saleCurrency(), cur).toString(),
-    });
+    // Le PLAFOND et non l'arrondi au plus proche : 26 681 FC encaissés en
+    // dollars demandent 11,61 $, et 11,60 $ ne solderaient jamais la facture.
+    patchPayment({ amount: exigibleEn(netInSale, cur).toString() });
+  };
+
+  /**
+   * « Nouvelle vente » : la boîte se ferme et la recherche reprend la main,
+   * prête pour le scan suivant. Le panier est déjà vide depuis l'enregistrement.
+   */
+  const terminerLaVente = () => {
+    setVenteTerminee(null);
+    recuDeLaVente.current = null;
+    setShowPaymentDialog(false);
+    window.setTimeout(() => searchInputRef.current?.focus(), 0);
+  };
+
+  /**
+   * Imprime de nouveau le reçu de la vente qu'on vient d'enregistrer, sans
+   * rien recalculer : ce sont les données du premier reçu. Après un premier
+   * reçu sorti, celui-ci porte la pastille DUPLICATA ; après un échec, c'est
+   * l'ORIGINAL qui sort.
+   */
+  const reimprimerLaVente = () => {
+    const donnees = recuDeLaVente.current;
+    if (!donnees || !venteTerminee) return;
+    // L'onglet s'ouvre sur le GESTE, sinon le navigateur le bloque.
+    const job = printer.begin();
+    setReimpression(true);
+    try {
+      const duplicata = estUnDuplicata(venteTerminee.recu);
+      const recu = job.present(buildSaleReceipt({ ...donnees, isDuplicate: duplicata }), {
+        filename: `recu-${donnees.number}${duplicata ? "-duplicata" : ""}.pdf`,
+        paperWidth,
+        quiet: true,
+      });
+      setVenteTerminee((v) => (v ? { ...v, recu } : v));
+    } finally {
+      setReimpression(false);
+    }
   };
 
   // Open payment dialog
@@ -1508,10 +1585,27 @@ export default function POSPage() {
             loyaltyRedemptionAmount: backendLoyaltyRedemption,
           };
 
-          job.present(buildSaleReceipt(receiptData), {
+          const recu = job.present(buildSaleReceipt(receiptData), {
             filename: `recu-${result.data.reference}.pdf`,
             paperWidth,
-            successMessage: `Vente ${result.data.reference} enregistrée`,
+            // La boîte le dit elle-même, et elle reste à l'écran.
+            quiet: true,
+          });
+          recuDeLaVente.current = receiptData;
+          const { facture, equivalent } = prixAvecEquivalent(backendTotal, aidesMonnaie);
+          const deviseMonnaie = saleAuthoritative.change_currency || invCur;
+          setVenteTerminee({
+            reference: saleAuthoritative.reference,
+            credit: backendAmountDue > 0,
+            // La facture est en principale sur ce comptoir : son équivalent
+            // suit, comme sur la carte d'un article.
+            total: invCur === aidesMonnaie.primaryCode ? facture : money(backendTotal, invCur),
+            equivalent: invCur === aidesMonnaie.primaryCode ? equivalent : null,
+            monnaie: !isCreditSale && backendChange > MONEY_EPS
+              ? money(backendChange, deviseMonnaie)
+              : null,
+            resteDu: backendAmountDue > MONEY_EPS ? money(backendAmountDue, invCur) : null,
+            recu,
           });
         }
 
@@ -1542,7 +1636,7 @@ export default function POSPage() {
         setGlobalDiscountAmount(0);
         setIsCreditSale(false);
         setCreditDueDate("");
-        setShowPaymentDialog(false);
+        // La boîte RESTE ouverte : elle passe à « Vente enregistrée ».
         setUseLoyalty(false);
         setLoyaltyToUse(0);
         setCustomerLoyalty(null);
@@ -1906,31 +2000,6 @@ export default function POSPage() {
               <ScanBarcode className="h-5 w-5" />
             </Button>
           </div>
-          {/*
-            ⚠ UN CHOIX UNIQUE N'EST PAS UN CHOIX : la rangée ne paraît que sur
-            un établissement réellement multi-devise. Et elle dit « Afficher en »
-            plutôt que « Devise » : ce n'est PAS la devise de facturation, et le
-            confondre ferait croire qu'on change ce qui sortira sur le ticket.
-          */}
-          {devisesPossibles.length > 1 && (
-            <div className="hidden shrink-0 items-center gap-1 sm:flex">
-              <span className="text-xs text-gray-500">Afficher en</span>
-              {devisesPossibles.map((code) => (
-                <Button
-                  key={code}
-                  type="button"
-                  size="sm"
-                  variant={code === deviseAffichage ? "default" : "outline"}
-                  className="h-12 px-3"
-                  onClick={() => choisirDeviseAffichage(code)}
-                  aria-label={`Afficher les prix en ${code}`}
-                >
-                  {code}
-                </Button>
-              ))}
-            </div>
-          )}
-
           {/* Close Session Button - Desktop only */}
           <div className="hidden lg:block">
             <Button
@@ -2006,119 +2075,125 @@ export default function POSPage() {
               {displayedProducts.map(product => {
                 const lockReference = verrous.get(product.id);
                 const isLocked = lockReference !== undefined;
-                const stockDepleted =
-                  product.track_inventory && getRemainingStock(product) <= 0;
-                const stockQty = getAvailableStock(product);
-                // ⚠ `product.reorder_point` est une CHAÎNE depuis que le seuil
-                // est décimal, et `"0.000" || 5` est TRUTHY : le repli à 5 ne
-                // s'appliquait plus, et la comparaison opposait un nombre à du
-                // texte. C'est `tsc` qui l'a nommé, pas le lint.
-                const seuilAlerte = parseFloat(String(product.reorder_point ?? "")) || 5;
-                const stockLow =
-                  product.track_inventory && getRemainingStock(product) <= seuilAlerte;
-                const stockEmpty =
-                  product.track_inventory && getRemainingStock(product) <= 0;
-                const locationLabel = getProductLocationLabel(product);
+                const inCartQty =
+                  cart.find(item => item.product.id === product.id)?.quantity ?? 0;
+                // ┌──────────────────────────────────────────────────────────┐
+                // │ LA CARTE LIT LES RÈGLES DU NOYAU, COMME LE TERMINAL.     │
+                // │                                                          │
+                // │ État et bandeau (`@vente-facile/core/pos`) : « Aucun     │
+                // │ stock » sans ligne dans le dépôt, jamais « Épuisé » ; le │
+                // │ partage scellé / détail est LU, et un symbole qui ne     │
+                // │ fait que recopier le nom (« BOITE ») cède la place au    │
+                // │ nom accordé.                                             │
+                // └──────────────────────────────────────────────────────────┘
+                const carte = versArticleDeCarte(
+                  product,
+                  lockReference ?? null,
+                  Boolean(currentSession?.warehouse_name)
+                );
+                const etatCarte = etatDeLaCarte(carte, inCartQty);
+                const stockDepleted = etatCarte === "epuise" || etatCarte === "aucun";
+                const stockOverlayLabel = libelleDuBandeau(carte, true);
+                const locationLabel = lieuDeLArticle(carte, product.warehouse_name);
+                const nomAffiche = casseDeTitre(product.name);
 
-                // Le stock d'un produit vendu en gros doit se lire « 1 pqt + 10 btl »,
-                // jamais « 22 » : le caissier raisonne en emballages, pas en unités.
-                const stockOverlayLabel = !product.track_inventory
-                  ? "-"
-                  : packagingFactorOf(product) && product.stock_packages !== null &&
-                    product.stock_packages !== undefined
-                    ? `${product.stock_packages} ${product.packaging_unit_symbol || "pqt"}` +
-                      (parseFloat(product.stock_loose || "0") > 0
-                        ? ` + ${formatQuantity(parseFloat(product.stock_loose || "0"))} ${product.unit_symbol || ""}`.trimEnd()
-                        : "")
-                    : `${formatQuantity(stockQty)}${product.unit_symbol ? ` ${product.unit_symbol}` : ""}`;
-
-                // Prix affichés par canal. Un produit vendu en gros seul n'a pas
-                // de prix de détail : afficher le sien donnerait « 0 FC ».
-                const packageLabel =
-                  product.packaging_unit_symbol || product.packaging_unit_name || "pqt";
+                // Prix par canal. Un produit vendu en gros seul n'a pas de prix
+                // de détail : afficher le sien donnerait « 0 FC ». « par » et
+                // non « le » : le GENRE d'un nom de contenant n'est pas
+                // dérivable, et ce nom vient du marchand.
+                const conditionnement = getPackaging(product);
                 const wholesalePrice = parseFloat(product.wholesale_price || "0");
-                const isPackageOnlyProduct = product.selling_mode === "wholesale_only";
+                const isPackageOnlyProduct =
+                  product.selling_mode === "wholesale_only" && Boolean(conditionnement);
+                const prixDeBase = isPackageOnlyProduct
+                  ? wholesalePrice
+                  : parseFloat(product.selling_price || "0");
+                // ⚠ L'ÉQUIVALENT SUIT LE PRIX FACTURÉ, il ne le remplace pas :
+                // la facture reste libellée en devise principale.
+                const { facture, equivalent } = prixAvecEquivalent(prixDeBase, aidesMonnaie);
                 const mainPriceLabel = isPackageOnlyProduct
-                  ? `${formatPrice(wholesalePrice)} / ${packageLabel}`
-                  : formatPrice(parseFloat(product.selling_price));
+                  ? `${facture} par ${conditionnement?.packageWord}`
+                  : facture;
                 const secondaryPriceLabel =
-                  !isPackageOnlyProduct && packagingFactorOf(product) && wholesalePrice > 0
-                    ? `${formatPrice(wholesalePrice)} / ${packageLabel}`
+                  !isPackageOnlyProduct && conditionnement && wholesalePrice > 0
+                    ? `${aidesMonnaie.money(wholesalePrice, aidesMonnaie.primaryCode)} par ${conditionnement.packageWord}`
                     : null;
-                // ⚠ LE PRIX CONVERTI SUIT LE PRIX FACTURÉ, il ne le remplace
-                // pas. La facture reste libellée en devise principale :
-                // montrer le converti seul ferait croire que le ticket
-                // sortira ainsi. T10 du retour de test.
-                const convertedPriceLabel = prixAffiche(
-                  isPackageOnlyProduct
-                    ? wholesalePrice
-                    : parseFloat(product.selling_price || "0"),
-                  deviseAffichage,
-                  aidesMonnaie
-                ).converti;
 
                 const cardVisual = (
                   <CardContent className="flex h-full min-h-[88px] gap-2.5 p-2.5">
-                    {/* Vignette + stock toujours superposé sur l'image */}
-                    <div className="relative h-[76px] w-[76px] shrink-0 overflow-hidden rounded-lg bg-slate-100 ring-1 ring-black/[0.06]">
+                    {/* Vignette sur toute la hauteur de la carte, stock superposé.
+                        92 px et non 76 : « 152,5 FLACONS » et « Aucun stock »
+                        y étaient coupés, et un stock coupé ne se lit plus
+                        (largeur du terminal, LARGEUR_VIGNETTE_COTE). */}
+                    <div className="relative min-h-[76px] w-[92px] shrink-0 self-stretch overflow-hidden rounded-lg bg-slate-100 ring-1 ring-black/[0.06]">
                       {product.image ? (
                         <img
                           src={product.image}
                           alt=""
                           className={cn(
-                            "h-full w-full object-cover",
+                            "absolute inset-0 h-full w-full object-cover",
                             isLocked && "grayscale"
                           )}
                         />
                       ) : (
-                        <div className="flex h-full w-full items-center justify-center">
+                        <div className="absolute inset-0 flex items-center justify-center pb-4">
                           <Package className="h-8 w-8 text-slate-300" />
                         </div>
                       )}
 
-                      {/* Badge stock - superposé sur l'image */}
+                      {/* Bandeau de stock, superposé sur l'image */}
                       <div
                         className={cn(
-                          "absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 px-1 py-0.5 text-[10px] font-bold leading-none tabular-nums shadow-sm backdrop-blur-[2px]",
-                          isLocked
+                          "absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 px-1 py-0.5 text-[10px] font-bold leading-tight tabular-nums shadow-sm backdrop-blur-[2px]",
+                          etatCarte === "verrouille"
                             ? "bg-red-700/90 text-white"
-                            : !product.track_inventory
+                            : etatCarte === "non_suivi"
                               ? "bg-slate-800/75 text-white"
-                              : stockEmpty
+                              : stockDepleted
                                 ? "bg-red-600/95 text-white"
-                                : stockLow
+                                : etatCarte === "bas"
                                   ? "bg-amber-500/95 text-white"
                                   : "bg-emerald-600/95 text-white"
                         )}
-                        title={
-                          product.track_inventory
-                            ? `Stock disponible : ${stockQty}`
-                            : "Sans suivi de stock"
-                        }
+                        title={libelleDuBandeau(carte, false)}
                       >
                         <Package className="h-2.5 w-2.5 shrink-0 opacity-90" />
-                        <span>{stockOverlayLabel}</span>
+                        {/* Jamais tronqué : un libellé long passe à la ligne. */}
+                        <span className="min-w-0 text-center [overflow-wrap:anywhere]">
+                          {stockOverlayLabel}
+                        </span>
                       </div>
 
                       {isLocked ? (
                         <div className="absolute inset-0 flex items-center justify-center bg-red-500/30">
-                          <AlertTriangle className="h-5 w-5 text-red-700 drop-shadow-sm" />
+                          <Lock className="h-5 w-5 text-red-700 drop-shadow-sm" />
                         </div>
                       ) : null}
                     </div>
 
-                    {/* Infos - disposition horizontale optimisée */}
                     <div className="flex min-w-0 flex-1 flex-col justify-between gap-0.5">
                       <div className="min-w-0">
-                        <h3
-                          className={cn(
-                            "line-clamp-2 text-[12px] font-semibold leading-tight",
-                            isLocked ? "text-red-800" : "text-slate-900"
+                        <div className="flex items-start gap-1">
+                          <h3
+                            className={cn(
+                              "line-clamp-2 min-w-0 flex-1 text-[12px] font-semibold leading-tight",
+                              isLocked ? "text-red-800" : "text-slate-900"
+                            )}
+                            title={product.name}
+                          >
+                            {nomAffiche}
+                          </h3>
+                          {inCartQty > 0 && (
+                            <span
+                              className="shrink-0 rounded-full bg-orange-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums"
+                              aria-label={`${formatQuantity(inCartQty)} au panier`}
+                            >
+                              {formatQuantity(inCartQty)}
+                            </span>
                           )}
-                          title={product.name}
-                        >
-                          {product.name}
-                        </h3>
+                        </div>
+                        {/* Le prix et son équivalent, et aucun des deux n'est
+                            tronqué : l'équivalent passe à la ligne s'il le faut. */}
                         <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 leading-tight tabular-nums">
                           <span
                             className={cn(
@@ -2128,16 +2203,26 @@ export default function POSPage() {
                           >
                             {mainPriceLabel}
                           </span>
-                          {secondaryPriceLabel && (
-                            <span className="text-[10px] text-slate-500">{secondaryPriceLabel}</span>
-                          )}
-                          {convertedPriceLabel && (
-                            <span className="text-[10px] text-slate-500">{convertedPriceLabel}</span>
+                          {equivalent && (
+                            <span className="text-[10px] text-slate-500">({equivalent})</span>
                           )}
                         </p>
+                        {secondaryPriceLabel && (
+                          <p className="truncate text-[10px] text-slate-500 tabular-nums">
+                            {secondaryPriceLabel}
+                          </p>
+                        )}
                       </div>
 
                       <div className="min-w-0 space-y-0.5">
+                        {/* La RÉFÉRENCE, pas « indisponible » : le caissier doit
+                            pouvoir dire au client ce qu'on attend. */}
+                        {isLocked && (
+                          <p className="truncate text-[10px] font-medium text-red-700">
+                            <Lock className="mr-0.5 inline h-2.5 w-2.5 -translate-y-px" />
+                            Inventaire {lockReference}
+                          </p>
+                        )}
                         <p
                           className="truncate text-[10px] text-slate-600"
                           title={product.category_name || undefined}
@@ -2401,6 +2486,21 @@ export default function POSPage() {
                   className="h-8 tabular-nums"
                 />
               </div>
+              {/* Le même bloc que le panier des grands écrans : sur une vente
+                  mixte, le caissier relit ce qu'il a annoncé au client. */}
+              {ventilationDuPanier.length > 1 && (
+                <div className="rounded-md bg-slate-50 px-2 py-1.5">
+                  <p className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-500">
+                    Annoncé au client
+                  </p>
+                  {ventilationDuPanier.map(v => (
+                    <div key={v.currency} className="flex justify-between text-xs text-slate-700">
+                      <span>{v.currency}</span>
+                      <span className="tabular-nums">{currencies.money(v.total, v.currency)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="flex justify-between text-base font-bold">
                 <span>Total</span>
                 <span className="text-orange-600">{formatPrice(total)}</span>
@@ -2700,6 +2800,10 @@ export default function POSPage() {
           return;
         }
         setShowPaymentDialog(open);
+        if (!open && venteTerminee) {
+          terminerLaVente();
+          return;
+        }
         if (!open) {
           setIsCreditSale(false);
           // Fermer sans encaisser abandonne la déduction : sinon elle survivait
@@ -2711,6 +2815,15 @@ export default function POSPage() {
         }
       }}>
         <DialogContent className="sm:max-w-lg max-h-[90vh] flex flex-col">
+          {venteTerminee ? (
+            <VenteEnregistree
+              vente={venteTerminee}
+              imprimant={reimpression}
+              onImprimer={reimprimerLaVente}
+              onNouvelleVente={terminerLaVente}
+            />
+          ) : (
+          <>
           <DialogHeader className="flex-shrink-0">
             <DialogTitle className="flex items-center gap-2">
               <Receipt className="h-5 w-5 text-orange-500" />
@@ -2722,6 +2835,16 @@ export default function POSPage() {
           </DialogHeader>
 
           <div className="space-y-5 overflow-y-auto flex-1 pr-2">
+            {isProcessing ? (
+              <EnregistrementEnCours
+                monnaie={
+                  !isCreditSale && changeInChangeCurrency() > MONEY_EPS
+                    ? money(changeInChangeCurrency(), changeCurrency || saleCurrency())
+                    : null
+                }
+              />
+            ) : (
+            <>
 
             {/* Cagnotte de fidélité : visible dès qu'un client est rattaché et
                 qu'un programme tourne, même à zéro - le vendeur doit pouvoir
@@ -2729,7 +2852,7 @@ export default function POSPage() {
             {selectedCustomer && loyaltyProgram?.is_active && (
               <div className="space-y-2">
                 <Label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                  Cagnotte de fidélité ({formatPrice(loyaltyBalance)})
+                  Cagnotte de fidélité ({principalEnActive(loyaltyBalance)})
                 </Label>
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
                   {/* La case à cocher EST l'ancre du popover : cocher demande
@@ -2738,11 +2861,28 @@ export default function POSPage() {
                   <LoyaltyCreditPicker
                     open={showLoyaltyPicker}
                     onOpenChange={setShowLoyaltyPicker}
-                    balance={loyaltyBalance}
-                    maxAmount={Math.max(0, maxUsableLoyalty())}
-                    formatAmount={formatPrice}
-                    initial={loyaltyToUse}
-                    onConfirm={(credit) => {
+                    // Saisie dans la devise ACTIVE, ramenée en principale (où
+                    // la cagnotte est tenue) et rebornée au plafond à la
+                    // validation : on n'utilise jamais un centime de plus que
+                    // ce que le client possède.
+                    balance={versActive(loyaltyBalance, primaryCode(), enActive())}
+                    maxAmount={versActiveSansDepasser(
+                      Math.max(0, maxUsableLoyalty()),
+                      primaryCode(),
+                      enActive()
+                    )}
+                    formatAmount={(m) => money(m, deviseActive())}
+                    decimals={decimalsOf(deviseActive())}
+                    initial={loyaltyToUse > 0 ? versActive(loyaltyToUse, primaryCode(), enActive()) : 0}
+                    onConfirm={(saisie) => {
+                      const credit = cagnotteVersPrincipale({
+                        saisie,
+                        deviseActive: deviseActive(),
+                        principale: primaryCode(),
+                        plafond: Math.max(0, maxUsableLoyalty()),
+                        convertirBrut: convertAmount,
+                        arrondir: roundMoney,
+                      });
                       setUseLoyalty(credit > 0);
                       setLoyaltyToUse(credit);
                       syncTenderToTotal(credit, credit > 0);
@@ -2797,7 +2937,7 @@ export default function POSPage() {
                       <span className="text-xs text-amber-700">
                         Cagnotte appliquée ·{" "}
                         <span className="font-semibold">
-                          -{formatPrice(calculateLoyaltyDiscount())}
+                          -{principalEnActive(calculateLoyaltyDiscount())}
                         </span>
                       </span>
                       <Button
@@ -2902,10 +3042,10 @@ export default function POSPage() {
                         Limite de crédit dépassée
                       </p>
                       <ul className="mt-1.5 text-xs text-red-700 space-y-0.5">
-                        <li>Dette actuelle : {formatPrice(credit.currentBalance)}</li>
-                        <li>+ crédit de cette vente : {formatPrice(credit.creditInPrimary)}</li>
-                        <li>= total projeté : <strong>{formatPrice(credit.projectedBalance)}</strong></li>
-                        <li>Limite autorisée : {formatPrice(credit.creditLimit)}</li>
+                        <li>Dette actuelle : {principalEnActive(credit.currentBalance)}</li>
+                        <li>+ crédit de cette vente : {principalEnActive(credit.creditInPrimary)}</li>
+                        <li>= total projeté : <strong>{principalEnActive(credit.projectedBalance)}</strong></li>
+                        <li>Limite autorisée : {principalEnActive(credit.creditLimit)}</li>
                       </ul>
                     </div>
                   );
@@ -2913,10 +3053,71 @@ export default function POSPage() {
               </div>
             )}
 
-            {/* 2. Récapitulatif (dans la devise de la facture) */}
+            {/* 2. La devise d'encaissement, AVANT le récapitulatif : c'est elle
+                qui dit dans quelle monnaie tout ce qui suit se lit. Devises
+                ACTIVES seulement : en proposer une retirée de la caisse
+                promettrait un règlement qu'on refusera. */}
+            {devisesActives.length > 1 && tenders[0] && (
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                  Devise d&apos;encaissement
+                </Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {devisesActives.map(code => (
+                    <button
+                      key={code}
+                      type="button"
+                      aria-pressed={deviseActive() === code}
+                      onClick={() => {
+                        const t = tenders[0];
+                        if (!t || t.currency === code) return;
+                        // Une bascule ne rend JAMAIS insuffisant un règlement
+                        // qui soldait : 26 681 FC deviennent 11,61 $, pas 11,60.
+                        const montant = montantApresBasculeDevise({
+                          mode: isCreditSale ? "credit" : "comptant",
+                          saisie: t.amount,
+                          deviseAvant: t.currency,
+                          totalFacture: totalInSale(),
+                          deviseFacture: saleCurrency(),
+                          deviseReglement: code,
+                          convertirBrut: convertAmount,
+                          convertirArrondi: convMoney,
+                          decimalesDe: decimalsOf,
+                        });
+                        patchPayment({ currency: code, amount: montant });
+                        // La monnaie se rend d'abord dans la devise reçue.
+                        setChangeCurrency(code);
+                      }}
+                      className={`min-w-14 rounded-lg border px-3 py-1.5 text-sm font-semibold ${deviseActive() === code
+                        ? "border-orange-500 bg-orange-50 text-orange-700"
+                        : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+                        }`}
+                    >
+                      {code}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 3. Récapitulatif, dans la devise ACTIVE */}
+            {(() => {
+              const recap = recapitulatifAffiche({
+                ...enActive(),
+                facture: saleCurrencyTotals({
+                  ...basket,
+                  currencies,
+                  invoiceCurrency: saleCurrency(),
+                  loyaltyDiscount: calculateLoyaltyDiscount(),
+                }),
+                totalFacture: totalInSale(),
+                devisesActives,
+              });
+              const m = (v: number) => money(v, recap.devise);
+              return (
             <div className="space-y-2">
               <Label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Récapitulatif</Label>
-              <div className="p-3 bg-gray-50 rounded-xl space-y-1.5 text-sm">
+              <div className="p-3 bg-gray-50 rounded-xl space-y-1.5 text-sm tabular-nums">
                 <div className="flex justify-between">
                   <span className="text-gray-600">
                     {/* Des ARTICLES, comme le panier : additionner les quantités
@@ -2924,54 +3125,60 @@ export default function POSPage() {
                         « 2,5 articles », et 0,5 kg seul « 0,5 article ». */}
                     Sous-total ({pluriel(cart.length, "article", "articles")})
                   </span>
-                  <span className="font-medium">{money(convMoney(calculateSubtotal(), primaryCode(), saleCurrency()))}</span>
+                  <span className="font-medium">{m(recap.sousTotal)}</span>
                 </div>
-                {calculateItemDiscount() > 0 && (
+                {recap.remisesArticles > 0 && (
                   <div className="flex justify-between text-orange-600">
                     <span>Remises articles</span>
-                    <span>-{money(convMoney(calculateItemDiscount(), primaryCode(), saleCurrency()))}</span>
+                    <span>-{m(recap.remisesArticles)}</span>
                   </div>
                 )}
-                {calculateGlobalDiscountAmount() > 0 && (
+                {recap.remise > 0 && (
                   <div className="flex justify-between text-orange-600">
                     <span>Remise</span>
-                    <span>-{money(convMoney(calculateGlobalDiscountAmount(), primaryCode(), saleCurrency()))}</span>
+                    <span>-{m(recap.remise)}</span>
                   </div>
                 )}
                 {/* Isolée des remises commerciales, comme sur le reçu
                     (`splitDiscount`) : sinon le total baisse sans que le
                     caissier puisse dire d'où vient l'écart. */}
-                {calculateLoyaltyDiscount() > 0 && (
+                {recap.cagnotte > 0 && (
                   <div className="flex justify-between text-amber-600">
                     <span>Remise fidélité</span>
-                    <span>-{money(convMoney(calculateLoyaltyDiscount(), primaryCode(), saleCurrency()))}</span>
+                    <span>-{m(recap.cagnotte)}</span>
                   </div>
                 )}
-                {calculateTax() > 0 && (
+                {recap.taxe > 0 && (
                   <div className="flex justify-between text-blue-600">
                     <span>Taxes (TVA)</span>
-                    <span>+{money(convMoney(calculateTax(), primaryCode(), saleCurrency()))}</span>
+                    <span>+{m(recap.taxe)}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-base font-bold pt-2 border-t border-gray-300">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-base font-bold pt-2 border-t border-gray-300">
                   <span>Total à payer</span>
-                  <span className="text-orange-600">{money(totalInSale())}</span>
+                  <span className="text-orange-600">
+                    {m(recap.total)}
+                    {recap.equivalent && (
+                      <span className="ml-1.5 text-xs font-medium text-gray-500">
+                        ({money(recap.equivalent.montant, recap.equivalent.devise)})
+                      </span>
+                    )}
+                  </span>
                 </div>
-                {/* Équivalent dans la devise encaissée (si différente) */}
-                {(() => {
-                  const t0 = tenders[0];
-                  if (!t0 || t0.currency === saleCurrency()) return null;
-                  return (
-                    <div className="flex justify-between text-xs text-gray-500">
-                      <span>≈ à encaisser en {t0.currency}</span>
-                      <span>{money(convMoney(totalInSale(), saleCurrency(), t0.currency), t0.currency)}</span>
-                    </div>
-                  );
-                })()}
+                {/* Les lignes sont des conversions arrondies, qui peuvent
+                    différer d'une unité du total : la légende dit pourquoi, et
+                    ce que portera le ticket. */}
+                {recap.convertie && (
+                  <p className="text-xs text-gray-500">
+                    Facture établie en {saleCurrency()} · {libelleDuTaux(recap.devise, saleCurrency())}
+                  </p>
+                )}
               </div>
             </div>
+              );
+            })()}
 
-            {/* 3. Moyen de paiement (sélecteur) + montant */}
+            {/* 4. Moyen de paiement (sélecteur) + montant */}
             {(() => {
               const t = tenders[0];
               if (!t) return null;
@@ -2980,13 +3187,17 @@ export default function POSPage() {
               // Devise réellement encaissée (celle du montant reçu).
               const payCur = t.currency;
               // Montants exprimés dans la devise reçue (« montant converti »).
-              const totalInPay = convMoney(totalInSale(), saleCurrency(), payCur);
               // ⚠ Chaque règlement converti DIRECTEMENT vers la devise reçue.
               // Passer par la devise de vente arrondie au centime renvoyait
               // « 1 699 999 FC » à qui venait de taper 1 700 000 : un centime
               // de dollar vaut 23 FC, et l'aller-retour en perdait un.
               const paidInPay = tendersIn(tenders, currencies, payCur);
-              const missingInPay = roundMoney(totalInPay - paidInPay, payCur);
+              const resteFacture = Math.max(0, totalInSale() - paidInSale());
+              // « Il manque » : ce qu'il faut ENCORE remettre, au plafond (11,60 $
+              // ne soldent pas 26 681 FC). Le reste à crédit, lui, est une dette :
+              // il se lit au plus proche.
+              const missingInPay = manqueAffiche(resteFacture, enActive());
+              const creditInPay = versActive(resteFacture, saleCurrency(), enActive());
               return (
             <div className="space-y-3">
               <Label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
@@ -3077,31 +3288,6 @@ export default function POSPage() {
                   <Label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
                     {isCreditSale ? "Acompte (optionnel)" : "Montant reçu"}
                   </Label>
-                  {orgCurrencies.length > 1 && (
-                    <div className="flex gap-1">
-                      {orgCurrencies.map(c => (
-                        <button
-                          key={c.currency_code}
-                          type="button"
-                          onClick={() => {
-                            // Conserver la VALEUR reçue en la ré-exprimant dans la
-                            // nouvelle devise (ex. 20 USD → 46 000 CDF).
-                            const amt = parseFloat(t.amount) || 0;
-                            const conv = amt > 0
-                              ? roundMoney(convertAmount(amt, t.currency, c.currency_code), c.currency_code).toString()
-                              : t.amount;
-                            patchPayment({ currency: c.currency_code, amount: conv });
-                          }}
-                          className={`px-2 py-1 rounded-md border text-xs font-semibold ${t.currency === c.currency_code
-                            ? "border-orange-500 bg-orange-50 text-orange-700"
-                            : "border-gray-200 bg-white text-gray-500"
-                            }`}
-                        >
-                          {c.currency_code}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
                 <div className="relative">
                   <CircleDollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
@@ -3143,7 +3329,7 @@ export default function POSPage() {
                 {isCreditSale && totalInSale() - paidInSale() > MONEY_EPS && (
                   <div className="flex justify-between text-orange-700 font-medium">
                     <span>Montant à crédit</span>
-                    <span className="text-lg font-bold">{money(missingInPay, payCur)}</span>
+                    <span className="text-lg font-bold">{money(creditInPay, payCur)}</span>
                   </div>
                 )}
 
@@ -3161,7 +3347,9 @@ export default function POSPage() {
                       id="credit-due-date"
                       type="date"
                       value={creditDueDate}
-                      min={new Date().toISOString().split("T")[0]}
+                      // Le jour LOCAL : celui de l'UTC rend la veille entre
+                      // 23 h et minuit à Kinshasa.
+                      min={jourISO()}
                       onChange={(e) => setCreditDueDate(e.target.value)}
                       className="h-9 w-44"
                     />
@@ -3183,19 +3371,19 @@ export default function POSPage() {
                   <div className="pt-2 border-t border-gray-200 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-green-700 font-medium">Monnaie à rendre</span>
-                      {orgCurrencies.length > 1 && (
+                      {devisesActives.length > 1 && (
                         <div className="flex gap-1">
-                          {orgCurrencies.map(c => (
+                          {devisesActives.map(code => (
                             <button
-                              key={c.currency_code}
+                              key={code}
                               type="button"
-                              onClick={() => setChangeCurrency(c.currency_code)}
-                              className={`px-2 py-1 rounded-md border text-xs font-semibold ${(changeCurrency || saleCurrency()) === c.currency_code
+                              onClick={() => setChangeCurrency(code)}
+                              className={`px-2 py-1 rounded-md border text-xs font-semibold ${(changeCurrency || saleCurrency()) === code
                                 ? "border-green-500 bg-green-50 text-green-700"
                                 : "border-gray-200 bg-white text-gray-500"
                                 }`}
                             >
-                              {c.currency_code}
+                              {code}
                             </button>
                           ))}
                         </div>
@@ -3212,6 +3400,8 @@ export default function POSPage() {
             </div>
               );
             })()}
+            </>
+            )}
           </div>
 
           {/* Footer with confirm button */}
@@ -3248,13 +3438,12 @@ export default function POSPage() {
                 ? "Traitement..."
                 : isCreditSale
                   ? "Confirmer la vente à crédit"
-                  : `Encaisser ${(() => {
-                      const pc = tenders[0]?.currency || saleCurrency();
-                      return money(convMoney(totalInSale(), saleCurrency(), pc), pc);
-                    })()}`
+                  : `Encaisser ${money(exigibleEn(totalInSale(), deviseActive()), deviseActive())}`
               }
             </Button>
           </DialogFooter>
+          </>
+          )}
         </DialogContent>
       </Dialog>
 

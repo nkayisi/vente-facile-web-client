@@ -11,7 +11,7 @@
  *
  * Il s'ouvre sur 1 (voir `quantiteInitiale` du noyau), sélectionné pour que la
  * première touche le remplace, sauf quand 1 fermerait l'encaissement. Un scan
- * de douchette tapé dans le champ est reconnu (`lib/pos/rescan.ts`) : il
+ * de douchette tapé dans le champ est reconnu (`@vente-facile/core/pos`) : il
  * n'écrit jamais son code comme une quantité.
  *
  * Le composant ne calcule aucune quantité qui serait envoyée telle quelle : il
@@ -42,16 +42,15 @@ import { formatUnitQuantity, pluralizeUnit } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import {
   basculerCanal,
-  quantiteInitiale,
-  saisieDeQuantite,
-  type EtatQuantite,
-} from "@/lib/pos";
-import {
   estLeMemeArticle,
   frapperDansLaSaisie,
+  quantiteApresRescan,
+  quantiteInitiale,
   rescanAuRepos,
+  saisieDeQuantite,
+  type EtatQuantite,
   type EtatRescan,
-} from "@/lib/pos/rescan";
+} from "@/lib/pos";
 
 /** Saisie brute d'une ligne : conditionnements entiers + unités de détail. */
 export interface PackagedSelection {
@@ -627,7 +626,7 @@ function QuantityPickerBody({
       setAvisScan("Un autre article a été scanné : terminez d'abord cette saisie.");
       return;
     }
-    const plusUn = roundQuantity((avant.canal === "package" ? avant.packages : avant.loose) + 1);
+    const plusUn = quantiteApresRescan(avant.canal === "package" ? avant.packages : avant.loose);
     appliquerEtat({
       ...avant,
       packages: avant.canal === "package" ? plusUn : avant.packages,

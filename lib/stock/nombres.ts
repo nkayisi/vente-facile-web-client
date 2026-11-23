@@ -1,52 +1,17 @@
 /**
  * Lire un nombre TAPÉ À LA MAIN, au back-office.
  *
- * ┌──────────────────────────────────────────────────────────────────────────┐
- * │ MIROIR DE `mobile/vf-marchand/src/data/nombres.ts`, TENU À LA MAIN.     │
- * │                                                                          │
- * │ Sa place est `@vente-facile/core`, où ce dépôt range ce que les deux     │
- * │ surfaces doivent appliquer à l'identique. L'y mettre demande de publier  │
- * │ un tag du paquet et de bumper les deux consommateurs : non fait ici.     │
- * │ Les cas de référence sont ceux du terminal, et ils sont exécutables      │
- * │ (`cd mobile/vf-marchand && pnpm jest nombres`).                          │
- * └──────────────────────────────────────────────────────────────────────────┘
+ * La lecture (`lireNombre`) vit dans `@vente-facile/core`, partagée avec le
+ * terminal : les deux surfaces en tenaient chacune une copie. Ce module ne
+ * garde que ce qui est propre au back-office : la phrase par défaut d'un refus,
+ * la lecture d'un champ obligatoire, et le jour local des champs date.
  *
- * ⚠ Le web s'en tirait jusqu'ici avec `parseFloat(v.replace(",", "."))` parce
- * que ses champs sont des `<input type="number">`, où l'espace ne se tape pas.
- * Dès qu'un champ accepte du texte libre - et un prix facturé en accepte -
- * `parseFloat("12 500")` rend **DOUZE**, en silence.
- *
- * **Le MOTIF est rendu, pas la phrase** : la formulation appartient à l'écran
- * qui la montre. `phraseDeRefus` en donne une par défaut, pour les cas où
- * l'écran n'a rien de plus précis à dire.
+ * ⚠ `parseFloat("12 500")` rend **DOUZE**, en silence : toute saisie en texte
+ * libre passe par `lireNombre`.
  */
+import { lireNombre, type MotifRefus } from "@vente-facile/core";
 
-export type MotifRefus = "negatif" | "illisible";
-
-export type LectureNombre =
-  /** `valeur` est la valeur lue. Une saisie VIDE rend `ok` avec `valeur: null`. */
-  | { ok: true; valeur: number | null }
-  | { ok: false; motif: MotifRefus };
-
-/** Espace fine, espace insécable et espace ordinaire : les trois séparateurs de milliers. */
-const ESPACES = /[\s  ]/g;
-
-export function lireNombre(saisie: string): LectureNombre {
-  const brut = saisie.replace(ESPACES, "");
-  if (brut === "") return { ok: true, valeur: null };
-  if (brut.startsWith("-")) return { ok: false, motif: "negatif" };
-
-  // Une seule virgule est remplacée : « 12,500,50 » reste illisible, et doit
-  // le rester. En français la virgule est décimale, pas un séparateur de
-  // milliers, et deviner laquelle des deux le marchand voulait écrirait un
-  // montant faux qui a l'air juste.
-  const normalise = brut.replace(",", ".");
-  if (!/^\d+(\.\d+)?$/.test(normalise)) return { ok: false, motif: "illisible" };
-
-  const n = Number(normalise);
-  if (!Number.isFinite(n)) return { ok: false, motif: "illisible" };
-  return { ok: true, valeur: n };
-}
+export { lireNombre, type LectureNombre, type MotifRefus } from "@vente-facile/core";
 
 export function phraseDeRefus(motif: MotifRefus): string {
   return motif === "negatif"

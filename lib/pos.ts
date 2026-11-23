@@ -51,6 +51,35 @@ export {
   lignesEnRupture,
   motifsEncaissement,
   panierServable,
+  // La douchette : qu'est-ce qu'un scan, et ce qu'un re-scan fait pendant la
+  // saisie d'une quantité.
+  ECART_MAX_MS,
+  ECART_ENTREE_MAX_MS,
+  LONGUEUR_MIN,
+  DOUCHETTE_AU_REPOS,
+  frapper,
+  candidatsDuScan,
+  rescanAuRepos,
+  frapperDansLaSaisie,
+  estLeMemeArticle,
+  quantiteApresRescan,
+  // La carte d'un article : son bandeau de stock et son prix avec équivalent.
+  etatDeLaCarte,
+  libelleDuBandeau,
+  lieuDeLArticle,
+  deviseEquivalente,
+  prixAvecEquivalent,
+  // La feuille d'encaissement dans la devise ENCAISSÉE.
+  montantExigible,
+  montantApresBasculeDevise,
+  deviseNonActive,
+  versActive,
+  versActiveSansDepasser,
+  recapitulatifAffiche,
+  manqueAffiche,
+  cagnotteVersPrincipale,
+  libelleDuTaux,
+  saleCurrencyTotals,
 } from "@vente-facile/core/pos";
 
 export type {
@@ -70,4 +99,13 @@ export type {
   CreditVerdict,
   LigneStockee,
   Rupture,
+  EtatDouchette,
+  EtatRescan,
+  ScanDansLaSaisie,
+  ArticleDeCarte,
+  EtatDeStock,
+  PrixAvecEquivalent,
+  AffichageEnDevise,
+  RecapitulatifAffiche,
+  ModeReglement,
 } from "@vente-facile/core/pos";

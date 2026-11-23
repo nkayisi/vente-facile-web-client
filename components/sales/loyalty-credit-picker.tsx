@@ -38,10 +38,19 @@ interface LoyaltyCreditPickerProps {
   children: React.ReactNode;
   /** Cagnotte du client, affichée pour situer la saisie. */
   balance: number;
-  /** Plus grand montant employable sur cette facture, en devise principale. */
+  /**
+   * Plus grand montant employable sur cette facture, DANS LA DEVISE SAISIE
+   * (la devise active de l'encaissement). C'est l'appelant qui le ramène en
+   * devise principale à la validation (`cagnotteVersPrincipale`).
+   */
   maxAmount: number;
-  /** Formatage monétaire fourni par l'appelant (devise, décimales). */
+  /** Formatage monétaire fourni par l'appelant, dans la devise saisie. */
   formatAmount: (amount: number) => string;
+  /**
+   * Décimales de la devise saisie : 0 pour le franc, 2 pour le dollar. La
+   * saisie est tronquée à ces décimales, jamais arrondie au-dessus du solde.
+   */
+  decimals?: number;
   /** Valeur courante à l'ouverture, pour permettre la reprise. */
   initial?: number;
   onConfirm: (amount: number) => void;
@@ -54,6 +63,7 @@ export function LoyaltyCreditPicker({
   balance,
   maxAmount,
   formatAmount,
+  decimals = 2,
   initial = 0,
   onConfirm,
 }: LoyaltyCreditPickerProps) {
@@ -74,6 +84,7 @@ export function LoyaltyCreditPicker({
             balance={balance}
             maxAmount={maxAmount}
             formatAmount={formatAmount}
+            decimals={decimals}
             initial={initial}
             onConfirm={(amount) => {
               onConfirm(amount);
@@ -96,10 +107,12 @@ function PickerBody({
   balance,
   maxAmount,
   formatAmount,
+  decimals = 2,
   initial = 0,
   onConfirm,
   onCancel,
 }: PickerBodyProps) {
+  const arrondi = (value: number) => tronquer(value, decimals);
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(initial > 0 ? String(initial) : "");
   // Vrai quand la dernière frappe a été ramenée au plafond : le vendeur doit
@@ -228,7 +241,12 @@ function PickerBody({
   );
 }
 
-/** Deux décimales par défaut : on ne propose jamais plus que le solde réel. */
-function arrondi(value: number): number {
-  return Math.floor(value * 100) / 100;
+/**
+ * Tronque aux décimales de la devise saisie : on ne propose jamais plus que le
+ * solde réel. Le franc n'a pas de décimale, le dollar en a deux.
+ */
+function tronquer(montant: number, decimals: number): number {
+  const echelle = Math.pow(10, Math.max(0, decimals));
+  // Le millionième absorbe le bruit flottant (0,29 * 100 = 28,999…).
+  return Math.floor(montant * echelle + 1e-6) / echelle;
 }

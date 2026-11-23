@@ -27,8 +27,8 @@ importers:
         specifier: ^5.91.3
         version: 5.91.3(@tanstack/react-query@5.90.20(react@19.2.3))(react@19.2.3)
       '@vente-facile/core':
-        specifier: github:nkayisi/vente-facile-core#v0.9.3
-        version: https://codeload.github.com/nkayisi/vente-facile-core/tar.gz/77bbe1600de71ca977413e399355bf45bc0d7b91
+        specifier: github:nkayisi/vente-facile-core#v0.9.5
+        version: https://codeload.github.com/nkayisi/vente-facile-core/tar.gz/75dedb078a999f5b68536c7deab51d28b32beb7f
       axios:
         specifier: ^1.13.4
         version: 1.13.4
@@ -2314,9 +2314,9 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@vente-facile/core@https://codeload.github.com/nkayisi/vente-facile-core/tar.gz/77bbe1600de71ca977413e399355bf45bc0d7b91':
-    resolution: {tarball: https://codeload.github.com/nkayisi/vente-facile-core/tar.gz/77bbe1600de71ca977413e399355bf45bc0d7b91}
-    version: 0.9.3
+  '@vente-facile/core@https://codeload.github.com/nkayisi/vente-facile-core/tar.gz/75dedb078a999f5b68536c7deab51d28b32beb7f':
+    resolution: {tarball: https://codeload.github.com/nkayisi/vente-facile-core/tar.gz/75dedb078a999f5b68536c7deab51d28b32beb7f}
+    version: 0.9.5
 
   '@vitest/expect@3.2.7':
     resolution: {integrity: sha512-E8eBXaKibuvH2pSZErOjdVb5vF4PbKYcrnluBTYxEk1l/VhhwZg1kZQsdtjq+CsF5CFydf2Rdkz7jDHKSisi3w==}
@@ -7399,7 +7399,7 @@ snapshots:
   '@unrs/resolver-binding-win32-x64-msvc@1.11.1':
     optional: true
 
-  '@vente-facile/core@https://codeload.github.com/nkayisi/vente-facile-core/tar.gz/77bbe1600de71ca977413e399355bf45bc0d7b91': {}
+  '@vente-facile/core@https://codeload.github.com/nkayisi/vente-facile-core/tar.gz/75dedb078a999f5b68536c7deab51d28b32beb7f': {}
 
   '@vitest/expect@3.2.7':
     dependencies:

@@ -3,8 +3,9 @@
 /**
  * Écouter une douchette sur toute la page du point de vente.
  *
- * La règle (qu'est-ce qu'un scan ?) vit dans `lib/pos/douchette.ts`, pure et
- * éprouvée ; ce hook ne fait que la brancher sur le clavier.
+ * La règle (qu'est-ce qu'un scan ?) vit dans `@vente-facile/core/pos`, pure et
+ * éprouvée, partagée avec le terminal ; ce hook ne fait que la brancher sur le
+ * clavier.
  *
  * ┌──────────────────────────────────────────────────────────────────────────┐
  * │ ON N'ÉCOUTE PAS DANS LES AUTRES CHAMPS.                                  │
@@ -17,7 +18,7 @@
  */
 
 import { useEffect, useRef } from "react";
-import { DOUCHETTE_AU_REPOS, frapper } from "@/lib/pos/douchette";
+import { DOUCHETTE_AU_REPOS, frapper } from "@/lib/pos";
 
 function estUnChampDeSaisie(cible: EventTarget | null): boolean {
   if (!(cible instanceof HTMLElement)) return false;

@@ -22,16 +22,27 @@ import {
   closePrintTab,
   openPrintTab,
   presentMessage,
+  type PresentResult,
 } from "@/lib/receipt/present";
 import { renderReceiptUrl } from "@/lib/receipt/render-pdf";
 import type { PaperWidth } from "@/lib/receipt/tokens";
 
 export interface PrintJob {
-  /** Rend les blocs et les envoie dans l'onglet ouvert au clic. */
+  /**
+   * Rend les blocs et les envoie dans l'onglet ouvert au clic.
+   *
+   * Rend ce qu'est devenu le reçu, pour l'écran qui veut le DIRE lui-même
+   * (`quiet` coupe alors le message éphémère) : ouvert, téléchargé, ou en échec.
+   */
   present: (
     blocks: Block[],
-    options: { filename: string; paperWidth?: PaperWidth; successMessage?: string }
-  ) => void;
+    options: {
+      filename: string;
+      paperWidth?: PaperWidth;
+      successMessage?: string;
+      quiet?: boolean;
+    }
+  ) => PresentResult | "failed";
   /** Referme l'onglet : validation refusée, appel en échec, opération annulée. */
   abort: () => void;
 }
@@ -63,17 +74,23 @@ export function useReceiptPrinter() {
         try {
           const url = renderReceiptUrl(blocks, options.paperWidth ?? 58);
           const result = assignToPrintTab(tab, url, options.filename);
-          toast.success(options.successMessage ?? "Reçu généré", {
-            description: presentMessage(result),
-          });
+          if (!options.quiet) {
+            toast.success(options.successMessage ?? "Reçu généré", {
+              description: presentMessage(result),
+            });
+          }
+          return result;
         } catch (error) {
           console.error("[Reçu] Génération impossible", error);
           closePrintTab(tab);
           // L'opération métier, elle, a réussi : on ne doit pas laisser croire
           // le contraire parce que le ticket n'est pas sorti.
-          toast.error("Le reçu n'a pas pu être généré", {
-            description: "L'opération est bien enregistrée. Réimprimez depuis son détail.",
-          });
+          if (!options.quiet) {
+            toast.error("Le reçu n'a pas pu être généré", {
+              description: "L'opération est bien enregistrée. Réimprimez depuis son détail.",
+            });
+          }
+          return "failed";
         }
       },
       abort: () => {
