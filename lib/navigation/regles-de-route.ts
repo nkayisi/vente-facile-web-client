@@ -54,6 +54,9 @@ const DASHBOARD_ROUTE_RULES: RouteRule[] = [
   },
   { prefix: "/dashboard/settings", permission: "settings.view" },
   { prefix: "/dashboard/subscription", permission: "subscription.view" },
+  // Explicite, alors que le wildcard le donnerait : « Ma journée » est le seul
+  // écran de lecture ouvert au caissier, et son droit se lit ici, pas se déduit.
+  { prefix: "/dashboard/ma-journee", permission: "dashboard.view" },
   { prefix: "/dashboard", permission: "dashboard.view" },
 ];
 

@@ -33,9 +33,14 @@
  */
 import { useSession } from "next-auth/react";
 import {
+  champsDeLaJournee,
   CHOIX_TOUS,
   LIBELLE_TOUS_ENTREPOTS,
   LIBELLE_TOUS_UTILISATEURS,
+  LIBELLE_TOUTE_L_EQUIPE,
+  libelleUtilisateurVide,
+  proposeSoiMeme,
+  proposeTouteLEquipe,
 } from "@vente-facile/core";
 
 import { useOrganization } from "@/components/auth/organization-checker";
@@ -74,6 +79,7 @@ export function PerimeterFilters({
   onChange,
   withUser = true,
   withWarehouse = true,
+  mode = "liste",
   className,
 }: {
   value: PerimeterValue;
@@ -89,6 +95,13 @@ export function PerimeterFilters({
    * choisirait « Dépôt B », rien ne changerait, et rien ne l'expliquerait.
    */
   withWarehouse?: boolean;
+  /**
+   * `journee` : les règles de « Ma journée » (`core/journee.ts`). Le défaut y
+   * est MOI pour tous les rôles, et les filtres élargissent : un entrepôt
+   * choisi montre toute sa journée, et le champ Utilisateur vide le dit
+   * (« Toute l'équipe »). Le caissier n'a aucun champ.
+   */
+  mode?: "liste" | "journee";
   className?: string;
 }) {
   const { data: session } = useSession();
@@ -101,10 +114,26 @@ export function PerimeterFilters({
   const moi = typeof idDuJeton === "string" ? idDuJeton : undefined;
   const orgId = organization?.id ?? "";
 
-  const champEntrepot = withWarehouse && perimetre.showWarehouse;
-  const champUtilisateur = withUser && perimetre.showUser;
+  const journee = mode === "journee";
+  const champsJournee = journee ? champsDeLaJournee(perimetre.membre) : null;
+  const choixJournee = { entrepot: value.warehouse, utilisateur: value.user };
+
+  const champEntrepot = withWarehouse && (champsJournee ? champsJournee.entrepot : perimetre.showWarehouse);
+  const champUtilisateur = withUser && (champsJournee ? champsJournee.utilisateur : perimetre.showUser);
   // Rien à régler : le composant ne rend rien, pas même son conteneur.
   if (!champEntrepot && !champUtilisateur) return null;
+
+  const tousLesEntrepotsProposes = champsJournee
+    ? champsJournee.tousLesEntrepots
+    : perimetre.offersAllWarehouses;
+  const tousLesUtilisateurs = champsJournee
+    ? { propose: proposeTouteLEquipe(choixJournee), libelle: LIBELLE_TOUTE_L_EQUIPE }
+    : { propose: perimetre.offersAllUsers, libelle: LIBELLE_TOUS_UTILISATEURS };
+  // Soi-même n'est proposé que si le champ vide ne le dit pas déjà.
+  const exclureMoi = champsJournee ? !proposeSoiMeme(choixJournee) : perimetre.defaultIsSelf;
+  const libelleUtilisateur = champsJournee
+    ? libelleUtilisateurVide(choixJournee)
+    : perimetre.defaultUserLabel;
 
   return (
     <div className={className ?? "flex flex-wrap items-center gap-3"}>
@@ -125,7 +154,7 @@ export function PerimeterFilters({
                   createWarehouseSearchHandler(token, orgId, "lecture", {
                     membre: perimetre.membre,
                   }),
-                  perimetre.offersAllWarehouses,
+                  tousLesEntrepotsProposes,
                   LIBELLE_TOUS_ENTREPOTS,
                 )
               : async () => []
@@ -163,17 +192,17 @@ export function PerimeterFilters({
                     // Soi-même : « Moi uniquement » le dit déjà. L'identifiant se lit
                     // dans le jeton d'accès (`user_id`) : `session.user.id` n'est
                     // pas porté par la session NextAuth.
-                    exclude: perimetre.defaultIsSelf ? moi : undefined,
+                    exclude: exclureMoi ? moi : undefined,
                   }),
-                  perimetre.offersAllUsers,
-                  LIBELLE_TOUS_UTILISATEURS,
+                  tousLesUtilisateurs.propose,
+                  tousLesUtilisateurs.libelle,
                 )
               : async () => []
           }
           // La liste des membres DÉPEND de l'entrepôt : sans cette clé, elle
           // resterait celle du dépôt précédent. Voir `SearchableSelectAsync`.
           resetKey={value.warehouse ?? ""}
-          emptyLabel={perimetre.defaultUserLabel}
+          emptyLabel={libelleUtilisateur}
           placeholder="Utilisateur"
           searchPlaceholder="Rechercher un utilisateur..."
           className="max-w-max"

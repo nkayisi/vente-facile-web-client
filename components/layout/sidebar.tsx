@@ -25,6 +25,7 @@ import {
   Store,
   Settings,
   Crown,
+  CalendarCheck,
 } from "lucide-react";
 
 const menuItems = [
@@ -32,6 +33,15 @@ const menuItems = [
     label: "Tableau de bord",
     icon: LayoutDashboard,
     href: "/dashboard",
+    badge: null,
+  },
+  {
+    // Ce que J'AI fait aujourd'hui : ouverte aux quatre rôles (`dashboard.view`),
+    // le caissier compris. Sur le terminal, c'est une entrée ANNEXE du tiroir
+    // (`ENTREE_MA_JOURNEE`) : le test de parité du menu le sait.
+    label: "Ma journée",
+    icon: CalendarCheck,
+    href: "/dashboard/ma-journee",
     badge: null,
   },
   {

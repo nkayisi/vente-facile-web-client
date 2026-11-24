@@ -2,7 +2,7 @@
 
 import axios from "@/lib/auth/api-helper";
 import type { AgingBucket } from "@/lib/reports/aging";
-import { getErrorBody } from "@/lib/api/drf-error";
+import { codeDuCorps, formatApiErrorBody, getErrorBody } from "@/lib/api/drf-error";
 import {
   fetchExportFile,
   type ExportFile,
@@ -942,5 +942,148 @@ export async function exportStatistics(
       date: filters.date,
       status: filters.status,
     }
+  );
+}
+
+// =============================================================================
+// MA JOURNÉE
+// =============================================================================
+
+/**
+ * La portée de « Ma journée » : les paramètres de `parametresDeLaJournee`
+ * (`@vente-facile/core`). Sans aucun : mes opérations.
+ */
+export interface MyDayScopeParams {
+  warehouse?: string;
+  all_warehouses?: "1";
+  user?: string;
+  all_users?: "1";
+}
+
+/** Une vente du jour. Les montants restent dans la devise de SA facture. */
+export interface MyDaySaleLine {
+  id: string;
+  reference: string;
+  /** Heure locale, « 14:07 ». */
+  time: string;
+  customer: string | null;
+  seller: string | null;
+  status: string;
+  currency: string;
+  total: string;
+  amount_due: string;
+}
+
+export interface MyDayStockLine {
+  id: string;
+  time: string;
+  product: string;
+  type: string;
+  label: string;
+  /** Déjà lisible : « 2 BOITES + 5 AMPOULES ». */
+  quantity: string;
+  direction: "in" | "out";
+  warehouse: string | null;
+  author: string | null;
+}
+
+/**
+ * La journée, telle que `/reports/statistics/my-day/` la rend. Les relevés sont
+ * en devise PRINCIPALE (`currency`), convertis au taux figé de chaque pièce.
+ */
+export interface MyDayReport {
+  date: string;
+  as_of: string;
+  currency: string;
+  scope: {
+    kind: "moi" | "equipe" | "membre";
+    label: string;
+    user: string | null;
+    warehouse: string | null;
+    all_warehouses: boolean;
+  };
+  can_list_sales: boolean;
+  sales: {
+    count: number;
+    total: string;
+    on_credit: string;
+    on_credit_count: number;
+    /** `null` : le lecteur n'a pas le droit de lire les ventes. */
+    lines: MyDaySaleLine[] | null;
+    truncated: boolean;
+  };
+  payments: {
+    count: number;
+    /** Les billets REMIS, tous moyens confondus. */
+    total: string;
+    /** La monnaie rendue : elle sort de la caisse. */
+    change: string;
+    /** Ce qui reste au tiroir : remis moins monnaie rendue. */
+    net: string;
+    by_method: { method: string; count: number; total: string }[];
+  };
+  expenses: { count: number; total: string; paid: string };
+  cash: { cash_in: string; cash_out: string; net: string };
+  /** Seaux d'une heure, vides compris, jusqu'à l'heure courante. */
+  hours: { hour: string; count: number; total: string }[];
+  /** `null` : le lecteur n'a pas le droit de lire les mouvements de stock. */
+  stock: {
+    count: number;
+    by_type: { type: string; label: string; count: number }[];
+    lines: MyDayStockLine[];
+    truncated: boolean;
+  } | null;
+}
+
+export interface MyDayResponse {
+  success: boolean;
+  data?: MyDayReport;
+  /** La phrase du serveur : un refus de portée se lit tel quel. */
+  message?: string;
+  code?: string;
+}
+
+function parametresDePortee(portee: MyDayScopeParams): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [cle, valeur] of Object.entries(portee)) {
+    if (valeur) params.set(cle, valeur);
+  }
+  return params;
+}
+
+export async function getMyDay(
+  accessToken: string,
+  organizationId: string,
+  portee: MyDayScopeParams = {}
+): Promise<MyDayResponse> {
+  try {
+    const response = await axios.get(
+      `${API_BASE_URL}/reports/statistics/my-day/?${parametresDePortee(portee).toString()}`,
+      { headers: getHeaders(accessToken, organizationId) }
+    );
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    const corps = getErrorBody(error);
+    return {
+      success: false,
+      message: formatApiErrorBody(corps, "La journée n'a pas pu être chargée."),
+      code: codeDuCorps(corps),
+    };
+  }
+}
+
+/** Le rapport de la journée : la même portée que l'écran, trois formats. */
+export async function exportMyDay(
+  accessToken: string,
+  organizationId: string,
+  format: ExportFormat,
+  portee: MyDayScopeParams = {}
+): Promise<ExportFile> {
+  return fetchExportFile(
+    "/reports/statistics/my-day-export/",
+    accessToken,
+    organizationId,
+    format,
+    { ...portee }
   );
 }
