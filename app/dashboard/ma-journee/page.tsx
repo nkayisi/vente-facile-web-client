@@ -426,6 +426,7 @@ function CarteMoyens({ data, principal }: { data: MyDayReport; principal: Princi
 
 function CarteHeures({ data, principal }: { data: MyDayReport; principal: Principal }) {
   const max = Math.max(0, ...data.hours.map((h) => nombre(h.total)));
+  const vendues = data.hours.filter((h) => h.count > 0);
   // Une étiquette sur deux au-delà de douze heures : elles se chevaucheraient.
   const pas = data.hours.length > 12 ? 2 : 1;
   return (
@@ -437,15 +438,16 @@ function CarteHeures({ data, principal }: { data: MyDayReport; principal: Princi
         </CardTitle>
       </CardHeader>
       <CardContent>
-        {data.hours.length === 0 ? (
+        {vendues.length === 0 ? (
           <p className="text-sm text-muted-foreground">Aucune vente aujourd&apos;hui.</p>
-        ) : data.hours.length === 1 ? (
-          // ⚠ Un graphique de comparaison exige DEUX points : une barre unique
-          // remplit toute la carte, et se lit comme un défaut d'affichage.
+        ) : vendues.length === 1 ? (
+          // ⚠ Un graphique de comparaison exige DEUX heures VENDUES : une seule
+          // barre à côté de seaux vides se lit comme un défaut d'affichage. Le
+          // terminal suit la même règle.
           <p className="text-sm text-muted-foreground">
-            Toutes les ventes de la journée à {Number(data.hours[0].hour)} h :{" "}
-            {data.hours[0].count} {accord(data.hours[0].count, "vente", "ventes")},{" "}
-            <span className="font-medium text-foreground">{principal(data.hours[0].total)}</span>.
+            Toutes les ventes de la journée à {Number(vendues[0].hour)} h :{" "}
+            {vendues[0].count} {accord(vendues[0].count, "vente", "ventes")},{" "}
+            <span className="font-medium text-foreground">{principal(vendues[0].total)}</span>.
           </p>
         ) : (
           <div>
