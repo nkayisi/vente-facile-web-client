@@ -442,7 +442,7 @@ export default function CustomerDetailPage() {
 
         const receiptData: PaymentReceiptData = {
           kind: "debt_payment",
-          chrome: chrome ?? chromeDeSecours(organization.name),
+          chrome: chrome ?? chromeDeSecours(organization),
           number: settledPayment?.receipt_number || selectedSale.reference,
           date: new Date().toLocaleString("fr-CD"),
           customerName: customer.name,

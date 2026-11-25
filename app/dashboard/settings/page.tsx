@@ -18,6 +18,7 @@ import { updateOrganization, getOrganization, Organization } from "@/actions/org
 import { useOrganization } from "@/components/auth/organization-checker";
 import { usePermissions } from "@/components/auth/permissions-provider";
 import { TrialResetCard } from "@/components/settings/TrialResetCard";
+import { OrganizationLogoField } from "@/components/settings/OrganizationLogoField";
 import {
   updateOrganizationSchema,
   UpdateOrganizationFormData,
@@ -32,7 +33,10 @@ export default function GeneralSettingsPage() {
   const { data: session } = useSession();
   const { organization, refreshOrganization } = useOrganization();
   const { isAtLeastRole } = usePermissions();
-  const canEditOrganization = isAtLeastRole("manager");
+  // ⚠ Le PROPRIÉTAIRE seul, comme le serveur (`IsTenantAdmin` sur la fiche,
+  // `settings.manage` sur les réglages) : ouvert au gérant, le formulaire se
+  // remplissait puis répondait par un refus.
+  const canEditOrganization = isAtLeastRole("owner");
 
   // Détail complet de l'établissement (le endpoint liste ne renvoie pas
   // email/téléphone/adresse… → on lit le détail pour préremplir le formulaire).
@@ -174,9 +178,20 @@ export default function GeneralSettingsPage() {
           {!canEditOrganization && (
             <div className="mb-4 flex items-center gap-2 rounded-md bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800">
               <Lock className="h-4 w-4" />
-              Seuls les gérants et administrateurs peuvent modifier ces informations.
+              Seul le propriétaire de l&apos;établissement peut modifier ces informations.
             </div>
           )}
+          <div className="mb-4">
+            <OrganizationLogoField
+              accessToken={session?.accessToken}
+              organizationId={organization?.id}
+              logoUrl={orgDetail ? orgDetail.logo : organization?.logo}
+              canEdit={canEditOrganization}
+              onChanged={async () => {
+                await Promise.all([loadOrgDetail(), refreshOrganization()]);
+              }}
+            />
+          </div>
           <form onSubmit={handleSubmit(onSubmitOrg)} className="space-y-4">
             <fieldset disabled={!canEditOrganization || isSavingOrg} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

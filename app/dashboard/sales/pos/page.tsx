@@ -1482,7 +1482,7 @@ export default function POSPage() {
         {
           const receiptData: SaleReceiptData = {
             kind: backendAmountDue > 0 ? "credit_sale" : "sale",
-            chrome: chrome ?? chromeDeSecours(organization.name),
+            chrome: chrome ?? chromeDeSecours(organization),
             number: saleAuthoritative.reference,
             date: new Date().toLocaleString("fr-CD"),
             registerName: currentSession.register_name,
@@ -1710,7 +1710,7 @@ export default function POSPage() {
 
       const receiptData: SaleReceiptData = {
         kind: "proforma",
-        chrome: chrome ?? chromeDeSecours(organization.name),
+        chrome: chrome ?? chromeDeSecours(organization),
         number: ref,
         date: new Date().toLocaleString("fr-CD"),
         registerName: currentSession.register_name,

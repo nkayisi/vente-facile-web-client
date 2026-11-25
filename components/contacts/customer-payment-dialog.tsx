@@ -181,7 +181,7 @@ export function CustomerPaymentDialog({
       job.present(
         buildPaymentReceipt({
           kind,
-          chrome: chrome ?? chromeDeSecours(organization.name),
+          chrome: chrome ?? chromeDeSecours(organization),
           number: d.receipt_number,
           date: new Date().toLocaleString("fr-CD"),
           customerName: customer.name,

@@ -22,7 +22,6 @@ export {
 export {
   orgHeaderBlocks,
   footerBlocks,
-  loadLogo,
   type OrgIdentity,
   type LoadedLogo,
   type ReceiptChrome,

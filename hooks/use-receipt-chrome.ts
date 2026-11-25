@@ -11,24 +11,21 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import type { Organization } from "@/actions/organization.actions";
+import { getReceiptLogo, type Organization } from "@/actions/organization.actions";
 import {
   getOrganizationSettings,
   type OrganizationSettings,
 } from "@/actions/settings.actions";
-import {
-  buildChrome,
-  logoUrlOf,
-  paperWidthOf,
-  URL_LOGO_PLATEFORME,
-} from "@/lib/receipt/chrome";
-import {
-  chargerLogoPlateforme,
-  loadLogo,
-  type LoadedLogo,
-  type ReceiptChrome,
-} from "@/lib/receipt/identity";
+import { buildChrome, paperWidthOf } from "@/lib/receipt/chrome";
+import type { LoadedLogo, ReceiptChrome } from "@/lib/receipt/identity";
+import { cleDuLogo, logoMemorise, memoriserLogo } from "@/lib/receipt/logo-cache";
 import type { PaperWidth } from "@/lib/receipt/tokens";
+
+/**
+ * Ce qu'un ticket attend son logo, au plus. Au-delà il sort sans : un ticket
+ * ne doit JAMAIS attendre une image devant un client.
+ */
+const ATTENTE_MAX_DU_LOGO = 4000;
 
 export interface ReceiptChromeState {
   /** Nul tant que l'organisation n'est pas chargée. */
@@ -61,8 +58,10 @@ export function useReceiptChrome(
    * └──────────────────────────────────────────────────────────────────────────┘
    */
   const [settledFor, setSettledFor] = useState<string | null>(null);
-  const [logo, setLogo] = useState<LoadedLogo | null>(null);
-  const [logoPlateforme, setLogoPlateforme] = useState<LoadedLogo | null>(null);
+  /** Le dernier logo reçu, avec la clé pour laquelle il a été demandé. */
+  const [logoRecu, setLogoRecu] = useState<{ cle: string; logo: LoadedLogo | null } | null>(null);
+  /** La clé dont on a cessé d'attendre le logo (délai dépassé). */
+  const [logoAbandonne, setLogoAbandonne] = useState<string | null>(null);
 
   /**
    * Ce qu'il y a à demander. `null` = rien, donc rien à attendre.
@@ -97,39 +96,64 @@ export function useReceiptChrome(
     };
   }, [accessToken, aCharger]);
 
-  const logoUrl = useMemo(() => logoUrlOf(organization), [organization]);
+  /**
+   * ┌──────────────────────────────────────────────────────────────────────────┐
+   * │ LE PREMIER TICKET SORTAIT AVANT SON LOGO.                               │
+   * │                                                                          │
+   * │ `chrome` était prêt dès les réglages reçus, et le logo arrivait ensuite :│
+   * │ un ticket imprimé dans cet intervalle sortait sans lui. Le chrome attend │
+   * │ donc le logo quand l'établissement en a un - `ATTENTE_MAX_DU_LOGO` au    │
+   * │ plus, puis il sort sans.                                                 │
+   * └──────────────────────────────────────────────────────────────────────────┘
+   */
+  const cleLogo = cleDuLogo(organization);
+  const memorise = logoMemorise(cleLogo);
+  // `memorise` vaut `null` pour « pas de logo » : seul `undefined` dit qu'on
+  // ne sait pas encore, d'où le test explicite plutôt qu'un `??`.
+  const logoRecuIci = logoRecu?.cle === cleLogo ? logoRecu.logo : null;
+  const logo = memorise !== undefined ? memorise : logoRecuIci;
+  const logoSettled =
+    cleLogo === null ||
+    memorise !== undefined ||
+    logoRecu?.cle === cleLogo ||
+    logoAbandonne === cleLogo;
 
   useEffect(() => {
+    if (!accessToken || !organization?.id || !cleLogo) return;
+    if (logoMemorise(cleLogo) !== undefined) return;
     let cancelled = false;
-    // Toujours passer par le chargeur, y compris sans URL : il rend `null`, ce
-    // qui efface un logo retiré sans appeler `setState` pendant l'effet.
-    loadLogo(logoUrl).then((loaded) => {
-      if (!cancelled) setLogo(loaded);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [logoUrl]);
 
-  useEffect(() => {
-    let cancelled = false;
-    chargerLogoPlateforme(URL_LOGO_PLATEFORME).then((loaded) => {
-      if (!cancelled) setLogoPlateforme(loaded);
-    });
+    const delai = setTimeout(() => {
+      if (!cancelled) setLogoAbandonne(cleLogo);
+    }, ATTENTE_MAX_DU_LOGO);
+
+    getReceiptLogo(accessToken, organization.id)
+      .then((resultat) => {
+        // Un échec n'est pas retenu : le prochain écran réessaiera. Une réponse
+        // « pas de logo », si.
+        if (resultat.success) memoriserLogo(cleLogo, resultat.data);
+        if (!cancelled) setLogoRecu({ cle: cleLogo, logo: resultat.data });
+      })
+      .catch(() => {
+        if (!cancelled) setLogoRecu({ cle: cleLogo, logo: null });
+      })
+      .finally(() => clearTimeout(delai));
+
     return () => {
       cancelled = true;
+      clearTimeout(delai);
     };
-  }, []);
+  }, [accessToken, organization?.id, cleLogo]);
 
   return useMemo(
     () => ({
       chrome:
-        organization && settingsSettled
-          ? buildChrome({ organization, settings, register, logo, logoPlateforme })
+        organization && settingsSettled && logoSettled
+          ? buildChrome({ organization, settings, register, logo })
           : null,
       paperWidth: paperWidthOf(settings),
       settings,
     }),
-    [organization, settings, settingsSettled, register, logo, logoPlateforme]
+    [organization, settings, settingsSettled, logoSettled, register, logo]
   );
 }

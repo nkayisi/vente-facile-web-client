@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 import axios from "@/lib/auth/api-helper";
-import { getErrorBody } from "@/lib/api/drf-error";
+import { formatAxiosErrorMessage, getErrorBody } from "@/lib/api/drf-error";
 import { NOM_COOKIE_SUSPENSION } from "@/lib/auth/suspension";
 
 const API_BASE_URL = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:8005/api/v1";
@@ -292,6 +292,128 @@ export async function updateOrganization(
     return {
       success: false,
       message: (error as Error)?.message || "Une erreur est survenue lors de la mise à jour de l'établissement",
+    };
+  }
+}
+
+/**
+ * Le logo prêt à imprimer, rendu par le SERVEUR en dataURL PNG.
+ *
+ * ┌──────────────────────────────────────────────────────────────────────────┐
+ * │ LE NAVIGATEUR NE CHARGE PLUS LE LOGO LUI-MÊME.                          │
+ * │                                                                          │
+ * │ Il le dessinait dans un `canvas` depuis son URL publique, ce qui exige   │
+ * │ les en-têtes CORS de `/media/` - or le navigateur n'appelle plus jamais  │
+ * │ l'API en direct, et rien n'oblige la production à les porter. L'échec    │
+ * │ rendait `null`, et le logo de la plateforme était imprimé à la place :   │
+ * │ un logo envoyé ne sortait nulle part, sans que rien ne le dise.          │
+ * │ `GET /organizations/{id}/receipt-logo/` rend l'image déjà réduite, en    │
+ * │ PNG sur fond blanc : aucune origine à croiser, aucun format à deviner.   │
+ * └──────────────────────────────────────────────────────────────────────────┘
+ *
+ * `null` veut dire « pas de logo » : le ticket sort sans logo.
+ */
+export interface ReceiptLogo {
+  dataUrl: string;
+  format: "PNG";
+  aspectRatio: number;
+}
+
+export async function getReceiptLogo(
+  accessToken: string,
+  organizationId: string
+): Promise<{ success: boolean; data: ReceiptLogo | null }> {
+  try {
+    const response = await axios.get(
+      `${API_BASE_URL}/organizations/${organizationId}/receipt-logo/`,
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "X-Organization-ID": organizationId,
+        },
+      }
+    );
+    const corps = response.data as {
+      path?: string | null;
+      data_url?: string;
+      width?: number;
+      height?: number;
+    };
+    if (!corps?.path || !corps.data_url || !corps.width || !corps.height) {
+      return { success: true, data: null };
+    }
+    return {
+      success: true,
+      data: { dataUrl: corps.data_url, format: "PNG", aspectRatio: corps.width / corps.height },
+    };
+  } catch (error: unknown) {
+    console.error("[Organization] Receipt logo error:", getErrorBody(error) || (error as Error)?.message);
+    // Un logo indisponible ne doit jamais empêcher d'imprimer : le ticket
+    // sortira sans logo, et le prochain écran réessaiera.
+    return { success: false, data: null };
+  }
+}
+
+/**
+ * Envoie le logo de l'établissement (propriétaire seulement).
+ *
+ * Le serveur le réécrit en PNG d'au plus 600 px, sous un nom neuf : c'est ce
+ * nom qui fait recharger le logo des tickets, sur le web comme au terminal.
+ */
+export async function uploadOrganizationLogo(
+  accessToken: string,
+  organizationId: string,
+  logo: File
+): Promise<OrganizationResponse> {
+  try {
+    const formData = new FormData();
+    formData.append("logo", logo);
+    const response = await axios.patch(
+      `${API_BASE_URL}/organizations/${organizationId}/`,
+      formData,
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "multipart/form-data",
+          "X-Organization-ID": organizationId,
+        },
+      }
+    );
+    return { success: true, message: "Logo enregistré", data: response.data };
+  } catch (error: unknown) {
+    const body = getErrorBody(error);
+    console.error("[Organization] Upload logo error:", body || (error as Error)?.message);
+    return {
+      success: false,
+      message: formatAxiosErrorMessage(error, "Le logo n'a pas pu être enregistré"),
+      errors: body as OrganizationResponse["errors"],
+    };
+  }
+}
+
+/** Retire le logo : les tickets sortent alors sans logo. */
+export async function removeOrganizationLogo(
+  accessToken: string,
+  organizationId: string
+): Promise<OrganizationResponse> {
+  try {
+    const response = await axios.patch(
+      `${API_BASE_URL}/organizations/${organizationId}/`,
+      { logo: null },
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          "X-Organization-ID": organizationId,
+        },
+      }
+    );
+    return { success: true, message: "Logo retiré", data: response.data };
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message: formatAxiosErrorMessage(error, "Le logo n'a pas pu être retiré"),
+      errors: getErrorBody(error) as OrganizationResponse["errors"],
     };
   }
 }
