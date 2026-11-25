@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatPrice } from "@/lib/format";
+import { jourISO } from "@/lib/stock/nombres";
 import { StatValue } from "@/components/shared/StatValue";
 import { MultiCurrencyTotal } from "@/components/shared/MultiCurrencyTotal";
 import { createMoneyHelpers } from "@/lib/currency";
@@ -145,9 +146,12 @@ export default function SalesPage() {
           // le compteur « caisses actives » a cédé la place au reste à
           // encaisser, qui se déduit des ventes du jour.
           const [salesResult, statsResult, sessionResult, currenciesResult] = await Promise.all([
+            // Le jour LOCAL : `toISOString()` rend le jour de Greenwich, donc
+            // la veille entre minuit et une heure du matin à Kinshasa, et le
+            // hub montrait les ventes d'hier sous le titre « Ventes du jour ».
             getSales(session.accessToken, org.id, {
-              date_from: new Date().toISOString().split('T')[0],
-              date_to: new Date().toISOString().split('T')[0]
+              date_from: jourISO(),
+              date_to: jourISO(),
             }),
             getSalesStats(session.accessToken, org.id, "today"),
             getCurrentSession(session.accessToken, org.id),

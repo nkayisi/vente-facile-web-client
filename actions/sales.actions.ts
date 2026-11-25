@@ -1506,5 +1506,11 @@ export async function exportSales(
     search: filters.search,
     overdue: filters.overdue ? "true" : undefined,
     ordering: filters.ordering,
+    // ⚠ LE PÉRIMÈTRE CHOISI voyage aussi : la liste filtrée sur « Boutique
+    // Nord » ou sur un vendeur exportait toutes les ventes du rôle, et le
+    // document couvrait plus que l'écran qui l'a déclenché. `*` (« Tous ») est
+    // traduit par le serveur (`ChoixTousMiddleware`).
+    warehouse: filters.warehouse,
+    user: filters.user,
   });
 }

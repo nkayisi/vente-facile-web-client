@@ -96,6 +96,7 @@ import {
   UserActivityReport,
   UserActivityFilters,
 } from "@/actions/reports.actions";
+import { filtresDExport } from "@/lib/reports/filtres-export";
 import { getMembers, type OrganizationMember } from "@/actions/users.actions";
 // ┌──────────────────────────────────────────────────────────────────────────┐
 // │ LE BACK-OFFICE NE FABRIQUE PLUS SES DOCUMENTS.                          │
@@ -112,7 +113,11 @@ import { getMembers, type OrganizationMember } from "@/actions/users.actions";
 // │ partout, et le PÉRIMÈTRE ENTIER au lieu des vingt lignes affichées.      │
 // └──────────────────────────────────────────────────────────────────────────┘
 import { ExportMenu, type ExportTarget } from "@/components/shared/ExportMenu";
-import { exportStatistics, type ReportTab } from "@/actions/reports.actions";
+import {
+  exportStatistics,
+  type ReportExportFilters,
+  type ReportTab,
+} from "@/actions/reports.actions";
 import { PerimeterFilters, type PerimeterValue } from "@/components/filters/perimeter-filters";
 import { usePerimeter } from "@/hooks/use-perimeter";
 import {
@@ -245,22 +250,35 @@ export default function ReportsPage() {
     user: null,
   });
 
+  // ┌──────────────────────────────────────────────────────────────────────┐
+  // │ LE PÉRIMÈTRE SE CALCULE UNE FOIS, ET TOUS LES CHARGEURS LE LISENT.   │
+  // │                                                                      │
+  // │ `getFilters` le portait seul, et deux onglets ne passaient pas par   │
+  // │ lui : l'état du stock et le rapport journalier, qui ne dépendent pas │
+  // │ de la période. Le marchand choisissait « Boutique Nord », les autres │
+  // │ onglets suivaient, et ces deux-là montraient encore tous les dépôts  │
+  // │ sous la puce qui annonçait le contraire. Le serveur les borne bien : │
+  // │ c'est l'écran qui ne le lui demandait pas.                           │
+  // └──────────────────────────────────────────────────────────────────────┘
+  const portee = useMemo(
+    () =>
+      perimetre.effective({
+        warehouse: perimeterValue.warehouse ?? undefined,
+        user: perimeterValue.user ?? undefined,
+      }),
+    [perimetre, perimeterValue.warehouse, perimeterValue.user]
+  );
+
   const getFilters = useCallback((): ReportFilters => {
-    // Le PÉRIMÈTRE entre ici, et nulle part ailleurs : `getFilters` est le seul
-    // constructeur des huit onglets, donc aucun onglet ne peut l'ignorer.
-    const scope = perimetre.effective({
-      warehouse: perimeterValue.warehouse ?? undefined,
-      user: perimeterValue.user ?? undefined,
-    });
     if (period === "custom" && dateFrom && dateTo) {
-      return { date_from: dateFrom, date_to: dateTo, group_by: groupBy, ...scope };
+      return { date_from: dateFrom, date_to: dateTo, group_by: groupBy, ...portee };
     }
     return {
       period: period as ReportFilters["period"],
       group_by: groupBy,
-      ...scope,
+      ...portee,
     };
-  }, [period, dateFrom, dateTo, groupBy, perimetre, perimeterValue]);
+  }, [period, dateFrom, dateTo, groupBy, portee]);
 
   // Chargement de l'écran, découpé selon ce qui le fait bouger.
   //
@@ -368,20 +386,22 @@ export default function ReportsPage() {
   const fetchStockDetails = useCallback(async () => {
     if (!session?.accessToken || !organization?.id) return;
     const result = await getStockDetails(session.accessToken, organization.id, {
-      page: stockPage, page_size: 20,
+      page: stockPage, page_size: 20, ...portee,
     });
     if (result.success && result.data) {
       setStockDetails(result.data.results);
       setStockDetailsTotal(result.data.count);
     }
-  }, [session?.accessToken, organization?.id, stockPage]);
+  }, [session?.accessToken, organization?.id, stockPage, portee]);
 
   // Fetch daily cash report
   const fetchDailyCashReport = useCallback(async (date: string, page: number = 1) => {
     if (!session?.accessToken || !organization?.id) return;
     setIsLoadingDailyReport(true);
     try {
-      const result = await getDailyCashReport(session.accessToken, organization.id, date, page);
+      const result = await getDailyCashReport(
+        session.accessToken, organization.id, date, page, portee
+      );
       if (result.success && result.data) {
         setDailyCashReport(result.data);
       } else {
@@ -390,7 +410,7 @@ export default function ReportsPage() {
     } finally {
       setIsLoadingDailyReport(false);
     }
-  }, [session?.accessToken, organization?.id]);
+  }, [session?.accessToken, organization?.id, portee]);
 
   useEffect(() => {
     if (organization && activeTab === "daily-cash" && selectedReportDate) {
@@ -419,8 +439,11 @@ export default function ReportsPage() {
     if (!session?.accessToken || !organization?.id || !selectedUserId) return;
     setIsLoadingUserActivity(true);
     try {
+      // L'entrepôt du périmètre s'applique ici comme aux sept autres onglets ;
+      // son UTILISATEUR, non : le sujet de l'onglet le remplace.
       const filters: UserActivityFilters = {
         group_by: userActivityGroupBy,
+        warehouse: portee.warehouse,
       };
       if (dateFrom && dateTo) {
         filters.date_from = dateFrom;
@@ -442,7 +465,7 @@ export default function ReportsPage() {
     } finally {
       setIsLoadingUserActivity(false);
     }
-  }, [session?.accessToken, organization?.id, selectedUserId, userActivityGroupBy, dateFrom, dateTo, period]);
+  }, [session?.accessToken, organization?.id, selectedUserId, userActivityGroupBy, dateFrom, dateTo, period, portee.warehouse]);
 
   /**
    * L'activité se recharge dès qu'un de ses paramètres bouge.
@@ -476,6 +499,7 @@ export default function ReportsPage() {
     setProfitsPage(1);
     setProductsPage(1);
     setCustomersPage(1);
+    setDailyReportMovementsPage(1);
     // Le PÉRIMÈTRE est un filtre comme la période : sans lui ici, changer
     // d'entrepôt refetchait les cinq tableaux paginés À LEUR PAGE COURANTE,
     // et le marchand lisait « Aucune donnée » sur un rapport qui en a.
@@ -571,20 +595,25 @@ export default function ReportsPage() {
    * ⚠ NI `page` NI `page_size` : l'export porte le périmètre filtré, jamais la
    * page. C'est le défaut que ce lot referme.
    */
-  const filtresExport = useCallback(() => {
-    const commun =
-      period === "custom" && dateFrom && dateTo
-        ? { date_from: dateFrom, date_to: dateTo }
-        : { period: period as ReportFilters["period"] };
-    return {
-      ...commun,
-      group_by: groupBy,
-      // Chaque onglet ajoute ce qui n'appartient qu'à lui : le serveur ignore
-      // ce qui ne le concerne pas, et les passer tous évite huit branches.
-      user: selectedUserId || undefined,
-      date: selectedReportDate || undefined,
-    };
-  }, [period, dateFrom, dateTo, groupBy, selectedUserId, selectedReportDate]);
+  const filtresExport = useCallback(
+    (): ReportExportFilters =>
+      filtresDExport({
+        onglet: activeTab,
+        fenetre:
+          period === "custom" && dateFrom && dateTo
+            ? { date_from: dateFrom, date_to: dateTo }
+            : { period: period as ReportFilters["period"] },
+        groupBy,
+        portee,
+        sujet: selectedUserId,
+        groupByActivite: userActivityGroupBy,
+        date: selectedReportDate,
+      }),
+    [
+      activeTab, period, dateFrom, dateTo, groupBy, portee,
+      userActivityGroupBy, selectedUserId, selectedReportDate,
+    ]
+  );
 
   /**
    * Ce que le menu d'export propose sur l'onglet ouvert.

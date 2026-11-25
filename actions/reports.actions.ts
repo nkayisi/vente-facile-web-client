@@ -656,13 +656,12 @@ export async function getDailyCashReport(
   accessToken: string,
   organizationId: string,
   date?: string,
-  page?: number
+  page?: number,
+  /** Le périmètre de la page : sans lui, ce rapport montrait tous les dépôts. */
+  scope?: Pick<ReportFilters, "warehouse" | "user">
 ): Promise<ApiResponse<DailyCashReportResponse>> {
   try {
-    const params = new URLSearchParams();
-    if (date) params.append("date", date);
-    if (page) params.append("page", String(page));
-    params.append("page_size", "20");
+    const params = buildReportParams(scope, { date, page, page_size: 20 });
 
     const response = await axios.get(
       `${API_BASE_URL}/reports/statistics/daily_cash_report/?${params.toString()}`,
@@ -891,8 +890,15 @@ export type ReportTab =
   | "receivables"
   | "by-warehouse";
 
-export interface ReportExportFilters extends Omit<ReportFilters, "limit" | "page" | "page_size"> {
-  /** L'employé, pour le seul onglet « Par utilisateur ». */
+export interface ReportExportFilters
+  extends Omit<ReportFilters, "limit" | "page" | "page_size" | "group_by"> {
+  /** Élargi comme celui du builder : « Par utilisateur » accepte `hour`. */
+  group_by?: string;
+  /**
+   * Le filtre du PÉRIMÈTRE, sauf sur « Par utilisateur » où il est le SUJET de
+   * l'onglet : le serveur n'a qu'un paramètre pour les deux, c'est donc à
+   * l'appelant de ne passer que le bon (`filtresExport` de la page).
+   */
   user?: string;
   /** La date propre au rapport journalier. */
   date?: string;
@@ -938,6 +944,7 @@ export async function exportStatistics(
       date_from: filters.date_from,
       date_to: filters.date_to,
       group_by: filters.group_by,
+      warehouse: filters.warehouse,
       user: filters.user,
       date: filters.date,
       status: filters.status,
