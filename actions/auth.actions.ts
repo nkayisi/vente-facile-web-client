@@ -24,12 +24,14 @@ export interface RegisterWithOrganizationData {
     password_confirm: string;
     first_name: string;
     last_name: string;
-    phone?: string;
+    /** Le seul téléphone de l'inscription, obligatoire : celui du propriétaire, repris par la boutique. */
+    phone: string;
     organization_name: string;
-    organization_phone: string;
     business_type: string;
     currency: string;
     country: string;
+    /** Le code de parrainage, facultatif ; ignoré par un serveur où le module est éteint. */
+    referral_code?: string;
 }
 
 export interface RegisterWithOrganizationResponse {

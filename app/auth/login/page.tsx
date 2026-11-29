@@ -157,7 +157,7 @@ function LoginForm() {
         // Déterminer la redirection :
         // - Si callbackUrl spécifique (autre que /dashboard), l'utiliser
         // - Sinon, rediriger selon le type d'utilisateur (admin -> /admin, user -> /dashboard)
-        const defaultPath = getDefaultRedirectPath(updatedSession?.isStaff);
+        const defaultPath = getDefaultRedirectPath(updatedSession?.isStaff, updatedSession?.espace);
         const shouldUseCallback = callbackUrlParam &&
           callbackUrlParam !== "/dashboard" &&
           !callbackUrlParam.startsWith("/dashboard");

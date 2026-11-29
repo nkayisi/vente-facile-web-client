@@ -25,6 +25,10 @@ declare module "next-auth" {
      * y conduit d'office ; le serveur, lui, refuse tout le reste quoi qu'il arrive.
      */
     mustChangePassword?: boolean;
+    /** `"parrainage"` pour un partenaire ou un agent : son espace (lu à la connexion). */
+    espace?: string;
+    /** `"partenaire"` ou `"agent"`. */
+    espaceRole?: string;
     /** Présent pendant une prise en main par le support. */
     impersonation?: ImpersonationInfo;
     user: {
@@ -41,6 +45,8 @@ declare module "next-auth" {
     refreshTokenExpires?: number;
     isStaff?: boolean;
     mustChangePassword?: boolean;
+    espace?: string;
+    espaceRole?: string;
   }
 }
 
@@ -53,6 +59,8 @@ declare module "next-auth/jwt" {
     error?: string;
     isStaff?: boolean;
     mustChangePassword?: boolean;
+    espace?: string;
+    espaceRole?: string;
     impersonation?: ImpersonationInfo;
     /**
      * Les jetons de l'administrateur, mis de côté pendant une prise en main.

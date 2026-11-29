@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { destinationDEspace } from "@/lib/auth/aiguillage-espace";
 import { getDefaultRedirectPath } from "@/lib/auth/redirect";
 import { CHEMINS_PUBLICS } from "@/lib/seo/pages-publiques";
 import { NextResponse } from "next/server";
@@ -35,7 +36,7 @@ const AUTH_ROUTES = ["/auth/login", "/auth/register"];
  * premier niveau, ces pages vivant toutes sous `/dashboard/`. Ils ne
  * protégeaient rien et laissaient croire le contraire.
  */
-const PROTECTED_ROUTE_PREFIXES = ["/dashboard", "/admin", "/payment"];
+const PROTECTED_ROUTE_PREFIXES = ["/dashboard", "/admin", "/payment", "/parrainage"];
 
 /**
  * Le changement d'un mot de passe posé par l'administration.
@@ -92,13 +93,20 @@ export default auth((req) => {
     }
   } else if (surLeChangement) {
     // Rien à changer : la page n'a plus d'objet, ni pour un visiteur anonyme.
-    const cible = isLoggedIn && hasValidToken ? getDefaultRedirectPath(session?.isStaff) : "/auth/login";
+    const cible = isLoggedIn && hasValidToken ? getDefaultRedirectPath(session?.isStaff, session?.espace) : "/auth/login";
     return NextResponse.redirect(new URL(cible, nextUrl));
+  }
+
+  // 2 ter. Chacun chez lui : le réseau du parrainage n'entre pas chez un
+  // marchand, et un marchand n'a rien à faire dans l'espace du réseau.
+  if (isLoggedIn && hasValidToken && !session?.mustChangePassword) {
+    const ailleurs = destinationDEspace(nextUrl.pathname, session ?? {});
+    if (ailleurs) return NextResponse.redirect(new URL(ailleurs, nextUrl));
   }
 
   // 2. Utilisateur connecté essaie d'accéder aux pages d'auth
   if (isLoggedIn && hasValidToken && isAuthRoute) {
-    const redirectPath = getDefaultRedirectPath(session?.isStaff);
+    const redirectPath = getDefaultRedirectPath(session?.isStaff, session?.espace);
     console.log(`[Middleware] Utilisateur connecté, redirection vers ${redirectPath}`);
     return NextResponse.redirect(new URL(redirectPath, nextUrl));
   }

@@ -58,6 +58,20 @@ const nextConfig: NextConfig = {
         destination: `${URL_SITE}/:chemin*`,
         permanent: true,
       },
+      /**
+       * Les anciennes adresses du parrainage, renommées le 2026-11-29 : un lien
+       * gardé en favori ou partagé par un agent doit encore mener quelque part.
+       * La requête suit (`?onglet=`, `?prospect=`). Temporaires (307) : rien
+       * n'est indexé ici, et une 308 se garde des mois dans un navigateur.
+       *
+       * ⚠ `/parrainage/inscrire` n'est plus une page : c'est une modale, qu'un
+       * `?inscrire=1` ouvre sur la page Boutiques.
+       */
+      { source: "/parrainage/argent", destination: "/parrainage/finance", permanent: false },
+      { source: "/parrainage/nouvelles", destination: "/parrainage/notifications", permanent: false },
+      { source: "/parrainage/affiche", destination: "/parrainage/compte/affiche", permanent: false },
+      { source: "/parrainage/inscrire", destination: "/parrainage/boutiques?inscrire=1", permanent: false },
+      { source: "/admin/parrainage/argent", destination: "/admin/parrainage/finance", permanent: false },
     ];
   },
 

@@ -54,6 +54,7 @@ export default function NouveauMotDePassePage() {
   // second, qui lui-même ne relirait rien.
   const jeton = session?.accessToken;
   const estAdministrateur = session?.isStaff;
+  const espace = session?.espace;
   const verifiePour = useRef<string | null>(null);
   useEffect(() => {
     if (!jeton || verifiePour.current === jeton) return;
@@ -61,10 +62,10 @@ export default function NouveauMotDePassePage() {
     void getUserProfile(jeton).then(async (r) => {
       if (!r.success || r.data?.must_change_password !== false) return;
       await update({ passwordChanged: true });
-      router.replace(getDefaultRedirectPath(estAdministrateur));
+      router.replace(getDefaultRedirectPath(estAdministrateur, espace));
       router.refresh();
     });
-  }, [jeton, estAdministrateur, update, router]);
+  }, [jeton, estAdministrateur, espace, update, router]);
 
   const poser = (champ: Champ, v: string) => {
     setValeurs((p) => ({ ...p, [champ]: v }));
@@ -99,7 +100,7 @@ export default function NouveauMotDePassePage() {
     }
     await update({ passwordChanged: true });
     toast.success("Mot de passe enregistré.");
-    router.replace(getDefaultRedirectPath(session.isStaff));
+    router.replace(getDefaultRedirectPath(session.isStaff, session.espace));
     router.refresh();
   };
 

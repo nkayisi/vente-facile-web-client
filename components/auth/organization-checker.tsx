@@ -132,6 +132,13 @@ export function OrganizationChecker({ children, signalSuspension = null }: Organ
   const [organization, setOrganization] = useState<Organization | null>(null);
   /** Le compte n'a plus que des établissements suspendus par Vente Facile. */
   const [toutSuspendu, setToutSuspendu] = useState(false);
+  /**
+   * Un compte sans aucun établissement. ⚠ On ne l'envoie plus vers
+   * `/auth/register` : connecté, le middleware le renvoyait au tableau de bord,
+   * qui le renvoyait à l'inscription, et la page tournait sans fin. Un compte du
+   * parrainage, lui, a son espace (`/parrainage`).
+   */
+  const [sansEtablissement, setSansEtablissement] = useState(false);
   /** L'établissement OUVERT a été suspendu en cours de session. */
   const [suspendue, setSuspendue] = useState<Organization | null>(null);
   /** Les établissements encore ouverts, proposés sur l'écran de suspension. */
@@ -228,9 +235,13 @@ export function OrganizationChecker({ children, signalSuspension = null }: Organ
         if (result.success && result.data) {
           fetchSucceeded = true;
           if (result.data.length === 0) {
-            // Aucune organisation : on redirige vers l'inscription.
-            router.push("/auth/register");
+            if (session?.espace === "parrainage") {
+              router.replace("/parrainage");
+            } else {
+              setSansEtablissement(true);
+            }
           } else {
+            setSansEtablissement(false);
             const ouverte = premiereOuverte(result.data);
             setOrganization(ouverte);
             setToutSuspendu(ouverte === null);
@@ -270,7 +281,7 @@ export function OrganizationChecker({ children, signalSuspension = null }: Organ
     return () => {
       orgFetchInFlightRef.current = false;
     };
-  }, [status, accessToken, router, session?.error, reloadNonce]);
+  }, [status, accessToken, router, session?.error, session?.espace, reloadNonce]);
 
   // ┌──────────────────────────────────────────────────────────────────────┐
   // │ LE PREMIER REFUS « SUSPENDU » REMPLACE TOUT LE TABLEAU DE BORD.      │
@@ -393,6 +404,30 @@ export function OrganizationChecker({ children, signalSuspension = null }: Organ
         <div className="text-center">
           <Loader2 className="h-12 w-12 animate-spin text-orange-600 mx-auto mb-4" />
           <p className="text-gray-600">Chargement...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (sansEtablissement && !organization && !isChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="text-center max-w-md">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-orange-100">
+            <Ban className="h-7 w-7 text-orange-600" />
+          </div>
+          <h2 className="text-lg font-semibold text-gray-900 mb-2">
+            Ce compte n&apos;a aucun établissement
+          </h2>
+          <p className="text-sm text-gray-500 mb-6">
+            Demandez au propriétaire de la boutique de vous ajouter à son équipe, puis reconnectez-vous.
+          </p>
+          <button
+            onClick={() => signOut({ callbackUrl: "/auth/login" })}
+            className="inline-flex h-10 items-center justify-center rounded-md bg-orange-600 px-4 text-sm font-medium text-white hover:bg-orange-700"
+          >
+            Se déconnecter
+          </button>
         </div>
       </div>
     );

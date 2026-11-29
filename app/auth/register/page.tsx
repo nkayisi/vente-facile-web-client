@@ -16,19 +16,45 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Eye, EyeOff, Loader2, Store, Building2, Pill, Package, UtensilsCrossed, MoreHorizontal, ArrowRight, ArrowLeft, Check } from "lucide-react";
+import { Eye, EyeOff, Loader2, ArrowRight, ArrowLeft, Check } from "lucide-react";
 import { registerWithOrganization } from "@/actions/auth.actions";
-import { SUPPORTED_CURRENCIES } from "@/lib/currencies";
-import { SUPPORTED_COUNTRIES, DEFAULT_COUNTRY, defaultCountryForCurrency } from "@vente-facile/core";
+import { ChampCodeParrainage } from "@/components/parrainage/champ-code-parrainage";
+import {
+  AUCUNE_DEVISE,
+  DEVISE_A_CHOISIR,
+  deviseApresChangementDePays,
+  devisesDuPays,
+} from "@/lib/inscription/pays-et-devises";
+import { SUPPORTED_COUNTRIES, DEFAULT_COUNTRY } from "@vente-facile/core";
 
+/** Les types d'établissement : une liste simple, comme dans l'espace partenaire. */
 const businessTypes = [
-  { value: "boutique", label: "Boutique", description: "Magasin de détail, commerce de proximité", icon: Store },
-  { value: "supermarket", label: "Supermarché", description: "Grande surface, superette", icon: Building2 },
-  { value: "pharmacy", label: "Pharmacie", description: "Pharmacie, parapharmacie", icon: Pill },
-  { value: "depot", label: "Dépôt", description: "Dépôt de boissons, grossiste", icon: Package },
-  { value: "restaurant", label: "Restaurant", description: "Restaurant, snack, café", icon: UtensilsCrossed },
-  { value: "other", label: "Autre", description: "Autre type d'établissement", icon: MoreHorizontal },
+  { value: "boutique", label: "Boutique" },
+  { value: "supermarket", label: "Supermarché" },
+  { value: "pharmacy", label: "Pharmacie" },
+  { value: "depot", label: "Dépôt" },
+  { value: "restaurant", label: "Restaurant" },
+  { value: "other", label: "Autre" },
 ];
+
+/** Le champ du formulaire que désigne chaque refus du serveur. */
+const CHAMP_DU_SERVEUR: Record<string, keyof FormData> = {
+  first_name: "firstName",
+  last_name: "lastName",
+  email: "email",
+  phone: "phone",
+  password: "password",
+  password_confirm: "confirmPassword",
+  organization_name: "organizationName",
+  organization_phone: "phone",
+  business_type: "businessType",
+  country: "country",
+  currency: "currency",
+  referral_code: "referralCode",
+};
+
+/** Les champs de la première étape : un refus sur l'un d'eux y ramène. */
+const CHAMPS_ETAPE_1: (keyof FormData)[] = ["firstName", "lastName", "email", "phone", "password", "confirmPassword"];
 
 
 interface FormData {
@@ -36,15 +62,16 @@ interface FormData {
   firstName: string;
   lastName: string;
   email: string;
+  /** Le seul numéro de l'inscription : celui du propriétaire (il sert aussi à la boutique). */
   phone: string;
   password: string;
   confirmPassword: string;
   // Étape 2: Informations boutique
   organizationName: string;
-  organizationPhone: string;
   businessType: string;
   currency: string;
   country: string;
+  referralCode: string;
 }
 
 export default function RegisterPage() {
@@ -61,25 +88,19 @@ export default function RegisterPage() {
     password: "",
     confirmPassword: "",
     organizationName: "",
-    organizationPhone: "",
     businessType: "boutique",
-    currency: "CDF",
+    // ⚠ Aucune devise présélectionnée : elle ne se change plus après la
+    // création, le marchand la choisit lui-même parmi celles de son pays.
+    currency: AUCUNE_DEVISE,
     country: DEFAULT_COUNTRY,
+    referralCode: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
-  /**
-   * Le pays suit la devise TANT QUE le marchand ne l'a pas choisi lui-même :
-   * le franc CFA est la monnaie de six pays, et changer de devise après coup
-   * ne doit pas défaire un choix fait à la main.
-   */
-  const [paysChoisi, setPaysChoisi] = useState(false);
 
-  const choisirDevise = (code: string) => {
-    setFormData(prev => ({
-      ...prev,
-      currency: code,
-      country: paysChoisi ? prev.country : defaultCountryForCurrency(code),
-    }));
+  /** Le pays décide des devises proposées : celle qu'il n'emploie pas s'efface. */
+  const choisirPays = (pays: string) => {
+    setFormData(prev => ({ ...prev, country: pays, currency: deviseApresChangementDePays(prev.currency, pays) }));
+    setErrors(prev => ({ ...prev, country: "", currency: "" }));
   };
 
   const handleInputChange = (field: keyof FormData, value: string) => {
@@ -101,6 +122,12 @@ export default function RegisterPage() {
     if (!formData.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
       newErrors.email = "Veuillez entrer une adresse email valide";
     }
+    const telephone = formData.phone.trim();
+    if (!telephone) {
+      newErrors.phone = "Le numéro de téléphone est obligatoire";
+    } else if (telephone.length > 20) {
+      newErrors.phone = "Le numéro ne peut pas dépasser 20 caractères";
+    }
     if (!formData.password || formData.password.length < 8) {
       newErrors.password = "Le mot de passe doit contenir au moins 8 caractères";
     }
@@ -118,14 +145,14 @@ export default function RegisterPage() {
     if (!formData.organizationName || formData.organizationName.length < 2) {
       newErrors.organizationName = "Le nom de l'établissement est requis";
     }
-    const orgPhone = formData.organizationPhone.trim();
-    if (!orgPhone) {
-      newErrors.organizationPhone = "Le téléphone de contact de l'établissement est requis";
-    } else if (orgPhone.length > 20) {
-      newErrors.organizationPhone = "Le numéro ne peut pas dépasser 20 caractères";
-    }
     if (!formData.businessType) {
       newErrors.businessType = "Veuillez sélectionner un type d'établissement";
+    }
+    if (!formData.country) {
+      newErrors.country = "Choisissez le pays de l'établissement";
+    }
+    if (!formData.currency) {
+      newErrors.currency = DEVISE_A_CHOISIR;
     }
 
     setErrors(newErrors);
@@ -160,20 +187,37 @@ export default function RegisterPage() {
         password_confirm: formData.confirmPassword,
         first_name: formData.firstName,
         last_name: formData.lastName,
-        phone: formData.phone,
+        phone: formData.phone.trim(),
         organization_name: formData.organizationName,
-        organization_phone: formData.organizationPhone.trim(),
         business_type: formData.businessType,
         currency: formData.currency,
         country: formData.country,
+        referral_code: formData.referralCode.trim() || undefined,
       });
 
       if (!result.success) {
+        // Le refus du code se dit SOUS le champ, sans le nom technique du champ.
+        const refusDuCode = result.errors?.referral_code;
+        if (refusDuCode) {
+          const message = Array.isArray(refusDuCode) ? refusDuCode[0] : String(refusDuCode);
+          setErrors((prev) => ({ ...prev, referralCode: message }));
+          toast.error(message);
+          return;
+        }
         if (result.errors) {
-          const errorMessages = Object.entries(result.errors)
-            .map(([key, value]) => `${key}: ${Array.isArray(value) ? value[0] : value}`)
-            .join(", ");
-          toast.error(errorMessages || result.message || "Erreur lors de l'inscription");
+          // Chaque refus se dit SOUS son champ, sans le nom technique du champ ;
+          // un refus de la première étape (l'e-mail déjà pris) y ramène.
+          const parChamp: Record<string, string> = {};
+          const autres: string[] = [];
+          for (const [cle, valeur] of Object.entries(result.errors)) {
+            const message = Array.isArray(valeur) ? String(valeur[0]) : String(valeur);
+            const champ = CHAMP_DU_SERVEUR[cle];
+            if (champ) parChamp[champ] = message;
+            else autres.push(message);
+          }
+          setErrors((prev) => ({ ...prev, ...parChamp }));
+          if (CHAMPS_ETAPE_1.some((c) => parChamp[c])) setCurrentStep(1);
+          toast.error(autres[0] ?? Object.values(parChamp)[0] ?? result.message ?? "Erreur lors de l'inscription");
         } else {
           toast.error(result.message || "Erreur lors de l'inscription");
         }
@@ -291,15 +335,21 @@ export default function RegisterPage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="phone">Téléphone</Label>
+                <Label htmlFor="phone">Téléphone *</Label>
                 <Input
                   id="phone"
                   type="tel"
+                  inputMode="tel"
                   placeholder="+243 XXX XXX XXX"
                   value={formData.phone}
                   onChange={(e) => handleInputChange("phone", e.target.value)}
+                  className={errors.phone ? "border-red-500" : ""}
                   disabled={isLoading}
                 />
+                {errors.phone && <p className="text-sm text-red-500">{errors.phone}</p>}
+                <p className="text-xs text-gray-500">
+                  Il sert aussi de téléphone à votre boutique ; vous pourrez le changer dans les paramètres.
+                </p>
               </div>
 
               <div className="space-y-2">
@@ -373,62 +423,58 @@ export default function RegisterPage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="organizationPhone">Téléphone de contact de l&apos;établissement *</Label>
-                <Input
-                  id="organizationPhone"
-                  type="tel"
-                  placeholder="+243 XXX XXX XXX"
-                  value={formData.organizationPhone}
-                  onChange={(e) => handleInputChange("organizationPhone", e.target.value)}
-                  className={errors.organizationPhone ? "border-red-500" : ""}
+                <Label htmlFor="businessType">Type d&apos;établissement *</Label>
+                <Select
+                  value={formData.businessType}
+                  onValueChange={(value) => handleInputChange("businessType", value)}
                   disabled={isLoading}
-                />
-                {errors.organizationPhone && (
-                  <p className="text-sm text-red-500">{errors.organizationPhone}</p>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <Label>Type d&apos;établissement *</Label>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                  {businessTypes.map((type) => {
-                    const Icon = type.icon;
-                    const isSelected = formData.businessType === type.value;
-                    return (
-                      <button
-                        key={type.value}
-                        type="button"
-                        onClick={() => handleInputChange("businessType", type.value)}
-                        className={`p-4 rounded-lg border-2 text-left transition-all ${isSelected
-                          ? "border-orange-500 bg-orange-50"
-                          : "border-gray-200 hover:border-gray-300"
-                          }`}
-                        disabled={isLoading}
-                      >
-                        <Icon className={`h-6 w-6 mb-2 ${isSelected ? "text-orange-500" : "text-gray-500"}`} />
-                        <p className={`font-medium text-sm ${isSelected ? "text-orange-700" : "text-gray-700"}`}>
-                          {type.label}
-                        </p>
-                        <p className="text-xs text-gray-500 mt-1">{type.description}</p>
-                      </button>
-                    );
-                  })}
-                </div>
+                >
+                  <SelectTrigger id="businessType" className="w-full" aria-invalid={Boolean(errors.businessType)}>
+                    <SelectValue placeholder="Choisissez un type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {businessTypes.map((type) => (
+                      <SelectItem key={type.value} value={type.value}>
+                        {type.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 {errors.businessType && <p className="text-sm text-red-500">{errors.businessType}</p>}
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="currency">Devise par défaut *</Label>
-                <Select
-                  value={formData.currency}
-                  onValueChange={choisirDevise}
-                  disabled={isLoading}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Sélectionnez une devise" />
+                <Label htmlFor="country">Pays *</Label>
+                <Select value={formData.country} onValueChange={choisirPays} disabled={isLoading}>
+                  <SelectTrigger id="country" className="w-full" aria-invalid={Boolean(errors.country)}>
+                    <SelectValue placeholder="Choisissez un pays" />
                   </SelectTrigger>
                   <SelectContent>
-                    {SUPPORTED_CURRENCIES.map((c) => (
+                    {SUPPORTED_COUNTRIES.map((p) => (
+                      <SelectItem key={p.value} value={p.value}>
+                        {p.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {errors.country && <p className="text-sm text-red-500">{errors.country}</p>}
+                <p className="text-xs text-gray-500 mt-1">
+                  Il décide des devises proposées ci-dessous, s&apos;imprime en tête de vos tickets et se modifie ensuite dans les paramètres.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="currency">Devise *</Label>
+                <Select
+                  value={formData.currency}
+                  onValueChange={(value) => handleInputChange("currency", value)}
+                  disabled={isLoading}
+                >
+                  <SelectTrigger id="currency" className="w-full" aria-invalid={Boolean(errors.currency)}>
+                    <SelectValue placeholder="Choisissez la devise" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {devisesDuPays(formData.country).map((c) => (
                       <SelectItem key={c.code} value={c.code}>
                         <div className="flex items-center gap-2">
                           <span className="font-semibold">{c.symbol}</span>
@@ -439,36 +485,18 @@ export default function RegisterPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                {errors.currency && <p className="text-sm text-red-500">{errors.currency}</p>}
                 <p className="text-xs text-gray-500 mt-1">
-                  Cette devise sera utilisée par défaut dans votre établissement et ne pourra plus être modifiée après la création.
+                  Elle sera utilisée dans tout votre établissement et ne pourra plus être modifiée après la création.
                 </p>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="country">Pays *</Label>
-                <Select
-                  value={formData.country}
-                  onValueChange={(value) => {
-                    setPaysChoisi(true);
-                    handleInputChange("country", value);
-                  }}
-                  disabled={isLoading}
-                >
-                  <SelectTrigger id="country" className="w-full">
-                    <SelectValue placeholder="Sélectionnez un pays" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SUPPORTED_COUNTRIES.map((p) => (
-                      <SelectItem key={p.value} value={p.value}>
-                        {p.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-gray-500 mt-1">
-                  Proposé d&apos;après la devise. Il s&apos;imprime en tête de vos tickets et se modifie ensuite dans les paramètres.
-                </p>
-              </div>
+              <ChampCodeParrainage
+                value={formData.referralCode}
+                onChange={(valeur) => handleInputChange("referralCode", valeur)}
+                error={errors.referralCode}
+                disabled={isLoading}
+              />
 
               <div className="flex items-center space-x-2 pt-2">
                 <input id="terms" type="checkbox" required className="rounded border-gray-300" />

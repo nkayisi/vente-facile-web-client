@@ -308,6 +308,10 @@ export const authConfig: NextAuthConfig = {
               refreshTokenExpires: now + REFRESH_TOKEN_LIFETIME,
               isStaff: data.user?.is_staff || false,
               mustChangePassword: data.user?.must_change_password === true,
+              // ⚠ Posé par le SERVEUR (point d'accroche `profil_de_connexion`),
+              // jamais deviné : un partenaire ou un agent du parrainage.
+              espace: data.user?.espace === "parrainage" ? "parrainage" : undefined,
+              espaceRole: typeof data.user?.espace_role === "string" ? data.user.espace_role : undefined,
             };
           }
 
@@ -340,6 +344,8 @@ export const authConfig: NextAuthConfig = {
           email: user.email,
           isStaff: user.isStaff,
           mustChangePassword: user.mustChangePassword === true,
+          espace: user.espace,
+          espaceRole: user.espaceRole,
           error: undefined,
         };
       }
@@ -463,6 +469,8 @@ export const authConfig: NextAuthConfig = {
       session.error = token.error as string | undefined;
       session.isStaff = token.isStaff as boolean | undefined;
       session.mustChangePassword = token.mustChangePassword === true;
+      session.espace = token.espace;
+      session.espaceRole = token.espaceRole;
       // ⚠ L'information seulement, jamais `adminStash` : les jetons de
       // l'administrateur restent dans le cookie chiffré.
       session.impersonation = token.impersonation;

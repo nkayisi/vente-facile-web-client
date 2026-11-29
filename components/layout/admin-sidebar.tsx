@@ -20,6 +20,7 @@ import {
   Eye,
   Wallet,
   type LucideIcon,
+  Handshake,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { signOut } from "next-auth/react";
@@ -46,6 +47,7 @@ const adminMenuItems: EntreeMenu[] = [
   { title: "Abonnements", href: "/admin/subscriptions", icon: Receipt, platformPermission: "subscriptions.view" },
   { title: "Paiements", href: "/admin/payments", icon: Wallet, platformPermission: "subscriptions.view" },
   { title: "Plans", href: "/admin/plans", icon: CreditCard, platformPermission: "plans.view" },
+  { title: "Parrainage", href: "/admin/parrainage", icon: Handshake, platformPermission: "partners.view" },
   { title: "Statistiques", href: "/admin/statistiques", icon: TrendingUp, platformPermission: "metrics.view" },
   { title: "Journal d'audit", href: "/admin/audit-log", icon: ScrollText, platformPermission: "audit_log.view" },
   { title: "Prises en main", href: "/admin/impersonations", icon: Eye, platformPermission: "audit_log.view" },
