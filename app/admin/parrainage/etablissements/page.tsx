@@ -25,6 +25,7 @@ import { appelParrainage } from "@/actions/parrainage.actions";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { useAdminPermissions } from "@/components/admin/admin-permissions-provider";
 import { ChoixTitulaire, type Titulaire } from "@/components/parrainage/admin/choix-titulaire";
+import { ResultatsTronques } from "@/components/parrainage/commun/champ-recherche";
 import { CodeParrainage } from "@/components/parrainage/code-parrainage";
 import { Pastille } from "@/components/parrainage/commun/pastille";
 import { useOnglet } from "@/components/parrainage/commun/use-onglet";
@@ -492,6 +493,7 @@ function DialogueRattacher({ onFermer }: { onFermer: () => void }) {
                   </CommandItem>
                 ))}
               </CommandGroup>
+              <ResultatsTronques montres={libres.data?.results.length ?? 0} total={libres.data?.count} />
             </CommandList>
           </Command>
         )}

@@ -1,11 +1,13 @@
 "use client";
 
 /**
- * Le suivi du module : ce qu'il n'a pas pu faire seul (anomalies), et qui a
- * fait quoi (son journal, distinct du journal d'audit de la plateforme : les
- * acteurs y sont aussi des partenaires et des agents).
+ * Le suivi du module : ce qu'il n'a pas pu faire seul (anomalies), les ventes
+ * de matériel qui attendent leur règlement depuis trop longtemps, et qui a fait
+ * quoi (son journal, distinct du journal d'audit de la plateforme : les acteurs
+ * y sont aussi des partenaires et des agents).
  */
-import { AlertTriangle, CheckCircle2, History, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, History, ShieldCheck } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -22,15 +24,17 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { dateHeure } from "@/lib/admin/format";
+import { dateHeure, montant } from "@/lib/admin/format";
 import { ANOMALIES } from "@/lib/parrainage/libelles";
-import type { Anomalie, Page } from "@/lib/parrainage/types";
+import { nomDeLAcheteur } from "@/lib/parrainage/materiel";
+import type { Anomalie, Page, VenteMateriel } from "@/lib/parrainage/types";
 import { messageDe, useEcriture, useLecture } from "@/lib/parrainage/use-parrainage";
 
 export default function Suivi() {
   return (
     <div className="space-y-6">
       <Anomalies />
+      <VentesNonReglees />
       <Journal />
     </div>
   );
@@ -47,8 +51,69 @@ function DetailAnomalie({ a }: { a: Anomalie }) {
     a.payload.organization && `Établissement ${a.payload.organization}`,
     a.payload.code && `code ${a.payload.code}`,
     a.payload.payment_id && `paiement ${a.payload.payment_id}`,
+    a.payload.payment && `paiement ${a.payload.payment}`,
   ].filter(Boolean);
-  return morceaux.length ? <p className="break-all text-xs text-muted-foreground">{morceaux.join(" · ")}</p> : null;
+  if (!morceaux.length && !a.payload.sale_id) return null;
+  return (
+    <p className="break-all text-xs text-muted-foreground">
+      {morceaux.join(" · ")}
+      {a.payload.sale_id && (
+        <>
+          {morceaux.length ? " · " : ""}
+          <Link href={`/admin/parrainage/materiel/ventes/${a.payload.sale_id}`} className="text-primary hover:underline">
+            Voir la vente
+          </Link>
+        </>
+      )}
+    </p>
+  );
+}
+
+/** Une vente déclarée et non réglée depuis une semaine : relancer le vendeur, ou l'annuler. */
+const JOURS_SANS_REGLEMENT = 7;
+
+function VentesNonReglees() {
+  const [page, setPage] = useState(1);
+  const ventes = useLecture<Page<VenteMateriel>>("/partners/admin/materiel/ventes/", { non_reglees_depuis: JOURS_SANS_REGLEMENT, tri: "vendue", page });
+  return (
+    <Card className="gap-0 py-0">
+      <CardHeader className="border-b py-4">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Clock className="h-4 w-4 text-primary" aria-hidden /> Ventes de matériel non réglées
+          {(ventes.data?.count ?? 0) > 0 && <Pastille ton="attention">{ventes.data?.count}</Pastille>}
+        </CardTitle>
+        <CardDescription>
+          Déclarées depuis plus de {JOURS_SANS_REGLEMENT} jours sans paiement : les appareils ont quitté le stock du vendeur. Relancez-le, ou
+          annulez la vente pour les lui rendre.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="p-4">
+        {ventes.isLoading && <Skeleton className="h-16 w-full" />}
+        {ventes.isError && <p className="text-sm text-destructive">{messageDe(ventes.error)}</p>}
+        {ventes.data && !ventes.data.results.length && (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <CheckCircle2 className="h-4 w-4 text-success" aria-hidden /> Aucune vente en retard de règlement.
+          </p>
+        )}
+        <ul className="divide-y">
+          {(ventes.data?.results ?? []).map((v) => (
+            <li key={v.id}>
+              <Link href={`/admin/parrainage/materiel/ventes/${v.id}`} className="flex flex-col gap-1 py-2.5 text-sm hover:bg-muted/40 sm:flex-row sm:items-center sm:justify-between">
+                <span className="min-w-0">
+                  <span className="font-medium tabular-nums">{v.number}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {v.seller.name} · {nomDeLAcheteur(v.buyer)} · déclarée le {dateHeure(v.sold_at)}
+                  </span>
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums">{montant(v.total, v.currency)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        {(ventes.data?.count ?? 0) > 20 && <AdminPagination page={page} total={ventes.data?.count ?? 0} onPage={setPage} />}
+      </CardContent>
+    </Card>
+  );
 }
 
 function Anomalies() {

@@ -31,6 +31,20 @@ export function phraseDeNotification(e: Evenement): string {
       return `${e.payload.agent ?? "Un de vos agents"} vous demande un versement de ${insecable(montant(e.payload.amount, e.payload.currency))}.`;
     case "payout_refused":
       return `Votre demande de versement de ${insecable(montant(e.payload.amount, e.payload.currency))} a été refusée${e.payload.reason ? ` : ${e.payload.reason}` : ""}.`;
+    case "stock_received": {
+      const n = Number(e.payload.units ?? 0);
+      return `Vous avez reçu ${n} ${n > 1 ? "appareils" : "appareil"} « ${e.payload.item ?? "matériel"} ».`;
+    }
+    case "equipment_sale_settled": {
+      const reglee = `La vente ${e.payload.number ?? ""} est réglée (${insecable(montant(e.payload.total, e.payload.currency))})`;
+      // ⚠ Une vente hors contrat, ou d'un vendeur sans taux matériel, ne rapporte
+      // rien : on n'annonce une commission que si le serveur en a écrit une. Un
+      // événement d'avant l'issue (sans `outcome`) garde l'ancienne phrase.
+      const commission = !e.payload.outcome || e.payload.outcome === "commissioned";
+      return commission ? `${reglee} : sa commission est comptée.` : `${reglee}.`;
+    }
+    case "equipment_payment_failed":
+      return `Le paiement Mobile Money de la vente ${e.payload.number ?? ""} n'a pas abouti : vous pouvez le relancer.`;
     default:
       return EVENEMENTS[e.kind] ?? e.kind;
   }

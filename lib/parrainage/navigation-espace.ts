@@ -6,8 +6,8 @@
  * │                                                                          │
  * │ Accueil · Boutiques · Inscrire · Finance · Plus. « Inscrire » est au     │
  * │ CENTRE : c'est le geste qu'on fait debout, au marché. Ce n'est pas une   │
- * │ page : il ouvre la modale d'inscription. Le reste (agents, prospects,    │
- * │ notifications, compte) vit dans la feuille « Plus ».                     │
+ * │ page : il ouvre la modale d'inscription. Le reste (matériel, agents,     │
+ * │ prospects, notifications, compte) vit dans la feuille « Plus ».          │
  * │                                                                          │
  * │ SUR UN ÉCRAN LARGE, la barre du haut ne garde que les rubriques ; les    │
  * │ notifications sont une cloche, et « Mon compte » un menu à droite (Mon   │
@@ -26,6 +26,7 @@ export type Role = "partenaire" | "agent";
 export type CleEntree =
   | "accueil"
   | "boutiques"
+  | "materiel"
   | "finance"
   | "agents"
   | "prospects"
@@ -54,6 +55,12 @@ export type OngletDuBas = (Entree & { genre: "lien" }) | (ActionInscrire & { gen
 export const ENTREES: Record<CleEntree, Entree> = {
   accueil: { cle: "accueil", href: "/parrainage", titre: "Accueil", description: "Mon tableau de bord" },
   boutiques: { cle: "boutiques", href: "/parrainage/boutiques", titre: "Boutiques", description: "Les boutiques que j'ai amenées" },
+  materiel: {
+    cle: "materiel",
+    href: "/parrainage/materiel",
+    titre: "Matériel",
+    description: "Terminaux et imprimantes : mon stock, mes ventes",
+  },
   finance: { cle: "finance", href: "/parrainage/finance", titre: "Finance", description: "Commissions, versements, relevés" },
   agents: {
     cle: "agents",
@@ -76,13 +83,13 @@ export const ENTREES: Record<CleEntree, Entree> = {
 export const INSCRIRE: ActionInscrire = { cle: "inscrire", titre: "Inscrire" };
 
 /** Les rubriques de la barre du haut d'un écran large, dans l'ordre. */
-const HAUT: CleEntree[] = ["accueil", "boutiques", "prospects", "agents", "finance"];
+const HAUT: CleEntree[] = ["accueil", "boutiques", "materiel", "prospects", "agents", "finance"];
 
 /** Le menu « Mon compte » d'un écran large (la déconnexion s'y ajoute). */
 const COMPTE: CleEntree[] = ["compte", "affiche"];
 
 /** Ce que la feuille « Plus » d'un téléphone propose, dans l'ordre. */
-const PLUS: CleEntree[] = ["agents", "prospects", "notifications", "compte"];
+const PLUS: CleEntree[] = ["materiel", "agents", "prospects", "notifications", "compte"];
 
 function visibles(cles: CleEntree[], role: Role): Entree[] {
   return cles.map((c) => ENTREES[c]).filter((e) => !e.partenaireSeul || role === "partenaire");

@@ -28,7 +28,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { compte, dateHeure, pourcentage } from "@/lib/admin/format";
+import { compte, dateHeure } from "@/lib/admin/format";
+import { phrasesDesTaux, resumeDesTaux } from "@/lib/parrainage/commissions";
 import { periodeDuContrat } from "@/lib/parrainage/dates";
 import type { AgentDetail, SoldeAdmin } from "@/lib/parrainage/types";
 import { RefusParrainage, messageDe, useEcriture, useLecture } from "@/lib/parrainage/use-parrainage";
@@ -201,10 +202,9 @@ function FicheAgent() {
               <CardTitle className="text-base">Conditions</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
-              <p>
-                Taux : <span className="font-semibold">{pourcentage(a.rate)}</span>{" "}
-                {a.is_direct ? "de chaque paiement" : "de la commission de son partenaire"}
-              </p>
+              {phrasesDesTaux(a.rate, a.equipment_rate, a.is_direct ? "paiement" : "commission").map((phrase) => (
+                <p key={phrase}>{phrase}</p>
+              ))}
               {a.is_direct && courant && (
                 <p>{periodeDuContrat(courant.contract_start, courant.contract_end, { debutDePhrase: true })}</p>
               )}
@@ -214,7 +214,7 @@ function FicheAgent() {
                   <ul className="mt-2 space-y-1">
                     {a.terms.slice(1).map((c) => (
                       <li key={c.valid_from}>
-                        Depuis le {dateHeure(c.valid_from)} : {pourcentage(c.rate)}
+                        Depuis le {dateHeure(c.valid_from)} : {resumeDesTaux(c.rate, c.equipment_rate)}
                         {c.reason ? ` (${c.reason})` : ""}
                       </li>
                     ))}
@@ -239,8 +239,7 @@ function FicheAgent() {
         <DialogueConditions
           ouvert
           avecDates
-          libelleTaux="Taux sur chaque paiement (%)"
-          initial={{ rate: courant?.rate ?? "", start: courant?.contract_start ?? "", end: courant?.contract_end ?? "" }}
+          initial={{ rate: courant?.rate ?? "", equipment_rate: courant?.equipment_rate ?? "", start: courant?.contract_start ?? "", end: courant?.contract_end ?? "" }}
           enCours={ecrire.isPending}
           onFermer={() => setGeste(null)}
           onValider={(c) => faire(`/partners/admin/agents/${id}/conditions/`, c, "Conditions enregistrées.")}

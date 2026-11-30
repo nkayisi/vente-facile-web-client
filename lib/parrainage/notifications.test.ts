@@ -28,6 +28,16 @@ describe("les notifications", () => {
     expect(phraseDeNotification(ev("payout_refused", { amount: "8.00", currency: "USD", reason: "Déjà payé" }))).toMatch(/refusée : Déjà payé\.$/);
   });
 
+  it("n'annonce une commission sur une vente réglée que si le serveur en a écrit une", () => {
+    const reglee = (outcome?: string) =>
+      phraseDeNotification(ev("equipment_sale_settled", { number: "VM-2026-00004", total: "40.00", currency: "USD", ...(outcome ? { outcome } : {}) }));
+    expect(reglee("commissioned")).toMatch(/: sa commission est comptée\.$/);
+    expect(reglee("not_eligible")).toMatch(/^La vente VM-2026-00004 est réglée \(40\u00a0\$\)\.$/);
+    expect(reglee("outside_contract")).not.toMatch(/commission/);
+    // Un événement d'avant l'issue garde l'ancienne phrase.
+    expect(reglee()).toMatch(/commission est comptée/);
+  });
+
   it("nomme l'agent qui a inscrit la boutique", () => {
     expect(phraseDeNotification(ev("shop_registered", { organization: "Dépôt", agent: "Awa K." }))).toBe("Dépôt s'est inscrite (par Awa K.).");
     expect(phraseDeNotification(ev("shop_registered", { organization: "Dépôt" }))).toBe("Dépôt s'est inscrite.");

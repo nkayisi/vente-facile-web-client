@@ -39,10 +39,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { montant, pourcentage } from "@/lib/admin/format";
 import { jourCourt } from "@/lib/parrainage/dates";
-import { GENRES_DE_LIGNE } from "@/lib/parrainage/libelles";
+import { GENRES_DE_LIGNE, ORIGINES } from "@/lib/parrainage/libelles";
 import { estPositif, sommeDecimale, totauxParDevise } from "@/lib/parrainage/montants";
 import type { Commission, Page, Releve, SoldeAdmin, SoldeParDevise, Versement } from "@/lib/parrainage/types";
 import { messageDe, useEcriture, useLecture } from "@/lib/parrainage/use-parrainage";
+import { sourceDeLaLigne, titreDeLaLigne, verbeDuPaiement } from "@/lib/parrainage/commissions";
 import { useListe } from "@/lib/parrainage/use-liste";
 
 type Filtres = { partner?: string; agent?: string };
@@ -392,12 +393,24 @@ const GENRES = [
   { valeur: "reversal", libelle: "Contrepassations" },
 ];
 
+/** D'où vient une commission : un abonnement payé, ou un appareil vendu. */
+const SOURCES_COMMISSION = [
+  { valeur: "tous", libelle: "Toutes les sources" },
+  ...Object.entries(ORIGINES).map(([valeur, libelle]) => ({ valeur, libelle })),
+];
+
 function OngletCommissions({ filtres, devises }: { filtres: Filtres; devises: string[] }) {
   const { hasPlatformPermission } = useAdminPermissions();
-  const liste = useListe({ filtres: { kind: "tous", month: "", currency: "" } });
+  const liste = useListe({ filtres: { kind: "tous", origin: "tous", month: "", currency: "" } });
   const lecture = useLecture<Page<Commission>>("/partners/admin/commissions/", { ...filtres, ...liste.params }, true, { garderPrecedent: true });
-  const { kind, month, currency } = liste.filtres;
-  const document = { ...filtres, kind: kind === "tous" ? undefined : kind, month: month || undefined, currency: currency || undefined };
+  const { kind, origin, month, currency } = liste.filtres;
+  const document = {
+    ...filtres,
+    kind: kind === "tous" ? undefined : kind,
+    origin: origin === "tous" ? undefined : origin,
+    month: month || undefined,
+    currency: currency || undefined,
+  };
 
   const colonnes: Colonne<Commission>[] = [
     {
@@ -422,11 +435,13 @@ function OngletCommissions({ filtres, devises }: { filtres: Filtres; devises: st
     },
     {
       cle: "etablissement",
-      entete: "Établissement",
+      entete: "Établissement ou acheteur",
       rendu: (c) => (
         <div className="min-w-0 text-sm">
-          <p className="truncate">{c.organization.name}</p>
-          <p className="text-xs text-muted-foreground">payé le {jourCourt(c.paid_at)}</p>
+          <p className="truncate">{titreDeLaLigne(c)}</p>
+          <p className="text-xs text-muted-foreground">
+            {sourceDeLaLigne(c)} · {verbeDuPaiement(c).toLowerCase()} {jourCourt(c.paid_at)}
+          </p>
         </div>
       ),
     },
@@ -452,7 +467,12 @@ function OngletCommissions({ filtres, devises }: { filtres: Filtres; devises: st
             {hasPlatformPermission("exports.run") && <MenuExport chemin="/partners/admin/commissions/export/" filtres={document} />}
           </>
         }
-        filtres={<PucesFiltres libelle="Nature de la ligne" valeur={kind} onChange={(v) => liste.filtrer("kind", v)} options={GENRES} />}
+        filtres={
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+            <PucesFiltres libelle="Source de la commission" valeur={origin} onChange={(v) => liste.filtrer("origin", v)} options={SOURCES_COMMISSION} />
+            <PucesFiltres libelle="Nature de la ligne" valeur={kind} onChange={(v) => liste.filtrer("kind", v)} options={GENRES} />
+          </div>
+        }
       />
       {lecture.isError ? (
         <EtatVide titre="Les commissions n'ont pas pu être lues" description={messageDe(lecture.error)} />
@@ -478,7 +498,7 @@ function OngletCommissions({ filtres, devises }: { filtres: Filtres; devises: st
           carte={(c) => (
             <div className="space-y-2">
               <div className="flex items-start justify-between gap-2">
-                <Personne taille="sm" nom={c.creditor.name} detail={c.organization.name} />
+                <Personne taille="sm" nom={c.creditor.name} detail={`${titreDeLaLigne(c)} · ${sourceDeLaLigne(c)}`} />
                 <span className={c.kind === "reversal" ? "font-semibold tabular-nums text-destructive" : "font-semibold tabular-nums"}>
                   {montant(c.amount, c.currency)}
                 </span>

@@ -34,11 +34,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { dateCourte, pourcentage } from "@/lib/admin/format";
+import { dateCourte } from "@/lib/admin/format";
+import { resumeDesTaux } from "@/lib/parrainage/commissions";
+import { lireTaux } from "@/lib/parrainage/formulaires";
+import { ChampsParts } from "@/components/parrainage/espace/champs-parts";
 import type { AgentDuPartenaire, Page } from "@/lib/parrainage/types";
 import { messageDe, RefusParrainage, useEcriture, useLecture } from "@/lib/parrainage/use-parrainage";
 import { useListe } from "@/lib/parrainage/use-liste";
@@ -115,7 +116,7 @@ export default function Agents() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Mes agents</h1>
           <p className="text-sm text-muted-foreground">
-            Chacun a son code et une part de votre commission{moi.contract ? ` (${pourcentage(moi.contract.rate)} de chaque paiement)` : ""}.
+            Chacun a son code et une part de vos commissions, sur les abonnements et sur le matériel.
           </p>
         </div>
         {!moi.read_only && (
@@ -198,8 +199,8 @@ export default function Agents() {
                 </div>
                 <dl className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 p-3 text-sm">
                   <div>
-                    <dt className="text-xs text-muted-foreground">Sa part</dt>
-                    <dd className="font-semibold tabular-nums">{pourcentage(a.share)}</dd>
+                    <dt className="text-xs text-muted-foreground">Ses parts</dt>
+                    <dd className="font-semibold tabular-nums">{resumeDesTaux(a.share, a.equipment_share)}</dd>
                   </div>
                   <div>
                     <dt className="text-xs text-muted-foreground">Boutiques</dt>
@@ -234,6 +235,7 @@ export default function Agents() {
       {geste?.genre === "creer" && (
         <FormulaireAgent
           tauxPartenaire={moi.contract?.rate ?? null}
+          tauxMateriel={moi.contract?.equipment_rate ?? null}
           enCours={ecrire.isPending}
           erreurs={erreurs}
           onFermer={fermer}
@@ -254,11 +256,12 @@ export default function Agents() {
         <DialoguePart
           agent={geste.agent}
           tauxPartenaire={moi.contract?.rate ?? null}
+          tauxMateriel={moi.contract?.equipment_rate ?? null}
           enCours={ecrire.isPending}
-          erreur={erreurs.share}
+          erreurs={erreurs}
           onFermer={fermer}
-          onValider={(part) =>
-            envoyer(`/partners/espace/agents/${geste.agent.id}/part/`, "POST", { share: part }, "Nouvelle part enregistrée : elle vaut pour les paiements suivants.")
+          onValider={(parts) =>
+            envoyer(`/partners/espace/agents/${geste.agent.id}/part/`, "POST", parts, "Parts enregistrées : elles valent pour les paiements suivants.")
           }
         />
       )}
@@ -308,42 +311,53 @@ export default function Agents() {
 function DialoguePart({
   agent,
   tauxPartenaire,
+  tauxMateriel,
   enCours,
-  erreur,
+  erreurs,
   onFermer,
   onValider,
 }: {
   agent: AgentDuPartenaire;
   tauxPartenaire: string | null;
+  tauxMateriel: string | null;
   enCours: boolean;
-  erreur?: string;
+  erreurs?: Record<string, string>;
   onFermer: () => void;
-  onValider: (part: string) => void;
+  onValider: (parts: { share?: string | null; equipment_share?: string | null }) => void;
 }) {
   const [part, setPart] = useState(agent.share ?? "");
+  const [partMateriel, setPartMateriel] = useState(agent.equipment_share ?? "");
   return (
     <Dialog open onOpenChange={(o) => !o && !enCours && onFermer()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Part de {agent.name}</DialogTitle>
+          <DialogTitle>Parts de {agent.name}</DialogTitle>
           <DialogDescription>
-            La part de votre commission{tauxPartenaire ? ` (${pourcentage(tauxPartenaire)} de chaque paiement)` : ""} que
-            touche l&apos;agent. Elle vaut pour les paiements suivants ; ce qui est déjà gagné ne change pas.
+            La part de vos commissions que touche l&apos;agent. Elles valent pour les paiements suivants ; ce qui est déjà gagné ne change pas.
           </DialogDescription>
         </DialogHeader>
         <form
-          className="space-y-4"
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
-            onValider(part.replace(",", ".").trim());
+            // ⚠ Sans mon taux sur une source, sa part n'est pas envoyée : la clé absente garde la valeur en vigueur.
+            onValider({
+              ...(tauxPartenaire ? { share: lireTaux(part) } : {}),
+              ...(tauxMateriel ? { equipment_share: lireTaux(partMateriel) } : {}),
+            });
           }}
         >
-          <div className="space-y-1.5">
-            <Label htmlFor="dp-part">Part (%)</Label>
-            <Input id="dp-part" inputMode="decimal" required value={part} onChange={(e) => setPart(e.target.value)} />
-            {erreur && <p className="text-xs text-destructive">{erreur}</p>}
-          </div>
-          <DialogFooter>
+          <ChampsParts
+            id="dp-part"
+            abonnement={part}
+            materiel={partMateriel}
+            onAbonnement={setPart}
+            onMateriel={setPartMateriel}
+            tauxAbonnement={tauxPartenaire}
+            tauxMateriel={tauxMateriel}
+            erreurs={erreurs}
+          />
+          <DialogFooter className="sm:col-span-2">
             <Button type="button" variant="outline" onClick={onFermer} disabled={enCours}>Annuler</Button>
             <Button type="submit" disabled={enCours}>Enregistrer</Button>
           </DialogFooter>

@@ -131,7 +131,8 @@ function MonContrat() {
       >
         {c ? (
           <dl>
-            <Ligne libelle="Ma commission">{pourcentage(c.rate)} de chaque paiement</Ligne>
+            <Ligne libelle="Sur les abonnements">{c.rate ? `${pourcentage(c.rate)} de chaque abonnement payé` : "Rien"}</Ligne>
+            <Ligne libelle="Sur le matériel">{c.equipment_rate ? `${pourcentage(c.equipment_rate)} de chaque vente` : "Rien"}</Ligne>
             <Ligne libelle="Période">{periodeDuContrat(c.start, c.end, { debutDePhrase: true })}</Ligne>
           </dl>
         ) : (

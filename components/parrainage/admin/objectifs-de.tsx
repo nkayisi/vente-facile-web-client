@@ -60,7 +60,11 @@ export function ObjectifsDe({
   const [page, setPage] = useState(1);
   const [ouvert, setOuvert] = useState(false);
   const lecture = useLecture<Page<LigneObjectif>>("/partners/admin/objectifs/", { [type]: id, page }, true, { garderPrecedent: true });
-  const courant = lecture.data?.results.find((o) => o.month.startsWith(moisCourant()));
+  // ⚠ Le mois en cours se demande AU SERVEUR (`?month=`), jamais dans la page
+  // affichée : en page 2 de l'historique, ou derrière des mois à venir, il n'y
+  // était pas, et la carte annonçait « Aucun objectif ce mois-ci ».
+  const duMois = useLecture<Page<LigneObjectif>>("/partners/admin/objectifs/", { [type]: id, month: moisCourant() });
+  const courant = duMois.data?.results[0];
   const objectifCourant = courant && (courant.target.shops_registered || courant.target.shops_paying) ? courant : null;
 
   const action = peutFixer ? (
@@ -73,7 +77,7 @@ export function ObjectifsDe({
     <div className="space-y-4">
       <ProgressionObjectifCarte
         objectif={objectifCourant}
-        chargement={lecture.isLoading}
+        chargement={duMois.isLoading}
         action={action}
         vide={
           <p className="text-sm text-muted-foreground">

@@ -50,7 +50,7 @@ export const LEXIQUE = {
   commissions: {
     titre: "Commissions gagnées",
     definition:
-      "Ma part sur les abonnements payés par mes boutiques. Elle m'est due dès que l'opérateur confirme le paiement.",
+      "Ma part sur les abonnements payés par mes boutiques, et sur le matériel vendu. Elle m'est due dès que le paiement est reçu.",
   },
   deja_recu: {
     titre: "Déjà reçu",
@@ -82,6 +82,25 @@ export const LEXIQUE = {
     titre: "En retard",
     definition: "L'abonnement est arrivé à échéance et n'est pas encore renouvelé : c'est le moment de la relancer.",
   },
+  materiel_vendu: {
+    titre: "Matériel vendu",
+    definition: (role: Role) =>
+      role === "partenaire"
+        ? "Les terminaux et imprimantes vendus par moi ou mon équipe, et réglés pendant la période choisie."
+        : "Les terminaux et imprimantes que j'ai vendus, et réglés pendant la période choisie.",
+  },
+  a_regler: {
+    titre: "Ventes à régler",
+    definition:
+      "Des ventes de matériel déclarées dont le paiement n'est pas encore reçu : réglez-les par Mobile Money, ou remettez les espèces à Vente Facile. Leur commission attend ce règlement.",
+  },
+  appareils_confies: {
+    titre: "Appareils confiés",
+    definition: (role: Role) =>
+      role === "partenaire"
+        ? "Les appareils que Vente Facile m'a confiés, ceux de mes agents compris. On ne vend que ce qu'on détient."
+        : "Les appareils qu'on m'a confiés et que je peux vendre. On ne vend que ce qu'on détient.",
+  },
   versement: {
     titre: "Versement",
     definition: "Le paiement de mes commissions, par Mobile Money ou par virement.",
@@ -104,6 +123,7 @@ export function definition(cle: CleTerme, role: Role): string {
 export const RUBRIQUES: Array<{ titre: string; termes: CleTerme[] }> = [
   { titre: "Mes boutiques", termes: ["inscrites", "ont_paye", "part_qui_paie", "qui_vendent", "en_essai", "abonnee", "en_retard"] },
   { titre: "Mes finances", termes: ["commissions", "deja_recu", "reste_a_recevoir", "a_payer_agents", "prevision", "versement", "releve"] },
+  { titre: "Mon matériel", termes: ["materiel_vendu", "a_regler", "appareils_confies"] },
 ];
 
 /** Les termes qu'un rôle voit expliqués (l'agent n'a pas d'agents à payer). */

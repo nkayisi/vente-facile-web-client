@@ -5,6 +5,10 @@
  *
  * ⚠ DE NOUVELLES CONDITIONS NE VALENT QUE POUR LES PAIEMENTS SUIVANTS : le taux
  * de chaque commission déjà calculée est figé sur sa ligne. La boîte le dit.
+ *
+ * ⚠ LES DEUX TAUX PARTENT TOUJOURS ENSEMBLE : la boîte montre l'un et l'autre,
+ * donc vider un champ retire ce taux (`null`), et le serveur garderait sinon
+ * l'ancien en silence.
  */
 import { useState } from "react";
 
@@ -23,26 +27,34 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { ChampCode } from "@/components/parrainage/champ-code";
 import { ChampFinDeContrat, finAvantDebut } from "@/components/parrainage/admin/champ-fin-contrat";
+import { ChampsTaux } from "@/components/parrainage/admin/champs-taux";
 import { estSansFin } from "@/lib/parrainage/dates";
+import { aucunTaux, corpsDesTaux } from "@/lib/parrainage/formulaires";
 
 export function DialogueConditions({
   ouvert,
   initial,
   avecDates,
-  libelleTaux,
   enCours,
   onFermer,
   onValider,
 }: {
   ouvert: boolean;
-  initial: { rate: string; start: string; end: string };
+  initial: { rate: string; equipment_rate: string; start: string; end: string };
   avecDates: boolean;
-  libelleTaux: string;
   enCours: boolean;
   onFermer: () => void;
-  onValider: (c: { rate: string; contract_start: string | null; contract_end: string | null; reason: string }) => void;
+  onValider: (c: {
+    rate: string | null;
+    equipment_rate: string | null;
+    contract_start: string | null;
+    contract_end: string | null;
+    reason: string;
+  }) => void;
 }) {
   const [taux, setTaux] = useState(initial.rate);
+  const [tauxMateriel, setTauxMateriel] = useState(initial.equipment_rate);
+  const [tente, setTente] = useState(false);
   const [debut, setDebut] = useState(initial.start);
   const [fin, setFin] = useState(initial.end);
   // Des conditions en cours sans fin rouvrent la boîte « sans date de fin ».
@@ -62,18 +74,24 @@ export function DialogueConditions({
           className="grid grid-cols-1 gap-4 sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
+            setTente(true);
+            if (aucunTaux(taux, tauxMateriel)) return;
             onValider({
-              rate: taux.replace(",", ".").trim(),
+              ...corpsDesTaux(taux, tauxMateriel),
               contract_start: avecDates ? debut || null : null,
               contract_end: avecDates && !sansFin ? fin || null : null,
               reason: motif.trim(),
             });
           }}
         >
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="dc-taux">{libelleTaux}</Label>
-            <Input id="dc-taux" inputMode="decimal" required value={taux} onChange={(e) => setTaux(e.target.value)} />
-          </div>
+          <ChampsTaux
+            id="dc-taux"
+            abonnement={taux}
+            materiel={tauxMateriel}
+            onAbonnement={setTaux}
+            onMateriel={setTauxMateriel}
+            verifier={tente}
+          />
           {avecDates && (
             <>
               <div className="space-y-1.5">

@@ -5,9 +5,9 @@
  * ses dates de contrat, son code (choisi, ou tiré si vide) et ses coordonnées
  * de versement.
  *
- * ⚠ LE TAUX D'UN PARTENAIRE ET CELUI D'UN AGENT DIRECT SONT DES POURCENTAGES DU
- * PAIEMENT ; la part d'un agent de partenaire se règle dans l'espace du
- * partenaire, pas ici.
+ * ⚠ LES TAUX D'UN PARTENAIRE ET D'UN AGENT DIRECT SONT DES POURCENTAGES DU
+ * PAIEMENT (abonnement) ou du PRIX DE VENTE (matériel), chacun facultatif ; la
+ * part d'un agent de partenaire se règle dans l'espace du partenaire, pas ici.
  */
 import { useState } from "react";
 
@@ -24,9 +24,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ChampCode } from "@/components/parrainage/champ-code";
 import { ChampFinDeContrat, finAvantDebut } from "@/components/parrainage/admin/champ-fin-contrat";
+import { ChampsTaux } from "@/components/parrainage/admin/champs-taux";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
+import { aucunTaux } from "@/lib/parrainage/formulaires";
 import { OPERATEURS } from "@/lib/parrainage/libelles";
 
 /** Un titre de section : le formulaire se lit en trois temps, qui, à quelles conditions, comment le payer. */
@@ -47,7 +49,10 @@ export interface DonneesCompte {
   phone: string;
   zone: string;
   id_number?: string;
+  /** Le taux sur les abonnements ; vide, rien sur cette source. */
   rate: string;
+  /** Le taux sur le matériel vendu ; vide, rien sur cette source. */
+  equipment_rate: string;
   contract_start: string;
   contract_end: string;
   /** Vrai : contrat à durée indéterminée, `contract_end` n'est pas envoyé. */
@@ -62,7 +67,7 @@ export interface DonneesCompte {
 }
 
 const VIDE: DonneesCompte = {
-  email: "", first_name: "", last_name: "", phone: "", zone: "", id_number: "", rate: "",
+  email: "", first_name: "", last_name: "", phone: "", zone: "", id_number: "", rate: "", equipment_rate: "",
   contract_start: "", contract_end: "", sans_fin: false, code: "", payout_method: "", mm_number: "", mm_operator: "",
   bank_name: "", bank_account: "", account_holder: "",
 };
@@ -85,6 +90,7 @@ export function FormulaireCompte({
   onValider: (d: DonneesCompte) => void;
 }) {
   const [d, setD] = useState<DonneesCompte>(VIDE);
+  const [tente, setTente] = useState(false);
   const poser = (champ: Exclude<keyof DonneesCompte, "sans_fin">, v: string) => setD((p) => ({ ...p, [champ]: v }));
   const erreur = (champ: string) =>
     erreurs?.[champ] ? <p className="text-xs text-destructive">{erreurs[champ]}</p> : null;
@@ -104,7 +110,8 @@ export function FormulaireCompte({
           className="grid grid-cols-1 gap-4 sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
-            onValider(d);
+            setTente(true);
+            if (!aucunTaux(d.rate, d.equipment_rate)) onValider(d);
           }}
         >
           <div className="space-y-1 sm:col-span-2">
@@ -144,14 +151,18 @@ export function FormulaireCompte({
           )}
           <Section
             titre="Conditions"
-            aide="Le taux vaut pour chaque paiement Mobile Money confirmé, du début du contrat à sa fin, ou sans limite pour un contrat sans date de fin."
+            aide="Un taux sur les abonnements payés par Mobile Money, un taux sur le matériel vendu, ou les deux. Ils valent du début du contrat à sa fin, ou sans limite pour un contrat sans date de fin."
           />
-          <div className="space-y-1.5">
-            <Label htmlFor="pc-taux">Taux sur chaque paiement (%) *</Label>
-            <Input id="pc-taux" inputMode="decimal" required value={d.rate} onChange={(e) => poser("rate", e.target.value)} />
-            {erreur("rate")}
-          </div>
-          <div className="space-y-1.5">
+          <ChampsTaux
+            id="pc-taux"
+            abonnement={d.rate}
+            materiel={d.equipment_rate}
+            onAbonnement={(v) => poser("rate", v)}
+            onMateriel={(v) => poser("equipment_rate", v)}
+            erreurs={erreurs}
+            verifier={tente}
+          />
+          <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="pc-code">Code (facultatif)</Label>
             <ChampCode id="pc-code" placeholder="Vide : un code est tiré" value={d.code} onChange={(v) => poser("code", v)} />
             {erreur("code")}

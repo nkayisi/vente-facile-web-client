@@ -23,6 +23,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ChampCode } from "@/components/parrainage/champ-code";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ChampsParts } from "@/components/parrainage/espace/champs-parts";
+import { lireTaux } from "@/lib/parrainage/formulaires";
 import { OPERATEURS } from "@/lib/parrainage/libelles";
 import type { AgentDuPartenaire } from "@/lib/parrainage/types";
 
@@ -33,6 +35,8 @@ export interface DonneesAgent {
   phone: string;
   zone: string;
   share: string;
+  /** La part sur le matériel ; vide, rien sur cette source. */
+  equipment_share: string;
   code: string;
   payout_method: "" | "mobile_money" | "bank";
   mm_number: string;
@@ -50,6 +54,7 @@ function depuis(agent?: AgentDuPartenaire): DonneesAgent {
     phone: agent?.phone ?? "",
     zone: agent?.zone ?? "",
     share: "",
+    equipment_share: "",
     code: "",
     payout_method: agent?.payout_method ?? "",
     mm_number: agent?.mm_number ?? "",
@@ -60,9 +65,9 @@ function depuis(agent?: AgentDuPartenaire): DonneesAgent {
   };
 }
 
-/** Le corps envoyé : la création porte tout, la modification ni l'e-mail, ni la part, ni le code. */
-export function corpsAgent(d: DonneesAgent, creation: boolean): Record<string, string> {
-  const corps: Record<string, string> = {
+/** Le corps envoyé : la création porte tout, la modification ni l'e-mail, ni les parts, ni le code. */
+export function corpsAgent(d: DonneesAgent, creation: boolean): Record<string, string | null> {
+  const corps: Record<string, string | null> = {
     first_name: d.first_name.trim(),
     last_name: d.last_name.trim(),
     phone: d.phone.trim(),
@@ -70,7 +75,8 @@ export function corpsAgent(d: DonneesAgent, creation: boolean): Record<string, s
     payout_method: d.payout_method,
   };
   if (creation) {
-    Object.assign(corps, { email: d.email.trim(), share: d.share.replace(",", ".").trim(), code: d.code.trim() });
+    // ⚠ Une part vide part en `null` : le serveur refuse une chaîne vide pour un nombre.
+    Object.assign(corps, { email: d.email.trim(), share: lireTaux(d.share), equipment_share: lireTaux(d.equipment_share), code: d.code.trim() });
   }
   if (d.payout_method === "mobile_money") Object.assign(corps, { mm_number: d.mm_number.trim(), mm_operator: d.mm_operator });
   if (d.payout_method === "bank") {
@@ -89,6 +95,7 @@ function libelleDuBouton(creation: boolean, enCours: boolean): string {
 export function FormulaireAgent({
   agent,
   tauxPartenaire,
+  tauxMateriel,
   enCours,
   erreurs,
   onFermer,
@@ -97,6 +104,8 @@ export function FormulaireAgent({
   /** Absent : création. */
   agent?: AgentDuPartenaire;
   tauxPartenaire: string | null;
+  /** Mon taux sur le matériel : sans lui, aucune part matériel à donner. */
+  tauxMateriel?: string | null;
   enCours: boolean;
   erreurs?: Record<string, string>;
   onFermer: () => void;
@@ -106,12 +115,6 @@ export function FormulaireAgent({
   const [d, setD] = useState<DonneesAgent>(() => depuis(agent));
   const poser = (champ: keyof DonneesAgent, v: string) => setD((p) => ({ ...p, [champ]: v }));
   const erreur = (champ: string) => (erreurs?.[champ] ? <p className="text-xs text-destructive">{erreurs[champ]}</p> : null);
-  const part = Number(d.share.replace(",", "."));
-  const taux = Number(tauxPartenaire);
-  const exemple =
-    tauxPartenaire && part > 0 && part <= 100
-      ? `Sur un paiement de 100, l'agent touche ${((taux * part) / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} et vous gardez ${((taux * (100 - part)) / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })}.`
-      : "La part de votre commission que touche l'agent, de 0 à 100 %.";
 
   return (
     <Dialog open onOpenChange={(o) => !o && !enCours && onFermer()}>
@@ -159,13 +162,17 @@ export function FormulaireAgent({
           </div>
           {creation && (
             <>
-              <div className="space-y-1.5">
-                <Label htmlFor="fa-part">Part de votre commission (%) *</Label>
-                <Input id="fa-part" inputMode="decimal" required value={d.share} onChange={(e) => poser("share", e.target.value)} />
-                <p className="text-xs text-muted-foreground">{exemple}</p>
-                {erreur("share")}
-              </div>
-              <div className="space-y-1.5">
+              <ChampsParts
+                id="fa-part"
+                abonnement={d.share}
+                materiel={d.equipment_share}
+                onAbonnement={(v) => poser("share", v)}
+                onMateriel={(v) => poser("equipment_share", v)}
+                tauxAbonnement={tauxPartenaire}
+                tauxMateriel={tauxMateriel}
+                erreurs={erreurs}
+              />
+              <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="fa-code">Code (facultatif)</Label>
                 <ChampCode id="fa-code" placeholder="Vide : un code est tiré" value={d.code} onChange={(v) => poser("code", v)} />
                 {erreur("code")}

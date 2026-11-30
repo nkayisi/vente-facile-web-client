@@ -12,7 +12,7 @@ import { useSession } from "next-auth/react";
 
 import { appelParrainage, type Methode, type Resultat } from "@/actions/parrainage.actions";
 
-type Params = Record<string, string | number | boolean | undefined | null>;
+export type Params = Record<string, string | number | boolean | undefined | null>;
 
 export class RefusParrainage extends Error {
   code?: string;

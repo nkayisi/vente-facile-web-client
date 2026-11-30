@@ -28,6 +28,7 @@ import { GraphiqueFinance } from "@/components/parrainage/pilotage/graphique-fin
 import { GraphiqueComptes } from "@/components/parrainage/pilotage/graphique-comptes";
 import { BarresObjectif, ProgressionObjectifCarte } from "@/components/parrainage/pilotage/progression-objectif";
 import { SelecteurPeriode } from "@/components/parrainage/pilotage/selecteur-periode";
+import { RangeeMateriel } from "@/components/parrainage/pilotage/rangee-materiel";
 import { TuileKpi } from "@/components/parrainage/pilotage/tuile-kpi";
 import { usePeriode } from "@/components/parrainage/pilotage/use-periode";
 import { Button } from "@/components/ui/button";
@@ -216,6 +217,13 @@ function Accueil() {
             />
           )}
         </div>
+
+        <RangeeMateriel
+          materiel={t?.equipment}
+          commissions={t?.money.earned_by_origin?.equipment}
+          precedente={precedente}
+          chargement={charge}
+        />
 
         <div className="flex justify-end">
           <LexiqueDesChiffres />

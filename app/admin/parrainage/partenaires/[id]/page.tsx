@@ -34,7 +34,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { compte, dateHeure, pourcentage } from "@/lib/admin/format";
+import { compte, dateHeure } from "@/lib/admin/format";
+import { phrasesDesTaux, resumeDesTaux } from "@/lib/parrainage/commissions";
 import { periodeDuContrat } from "@/lib/parrainage/dates";
 import { downloadExportFile } from "@/lib/export/download";
 import type { Agent, PartenaireDetail, SoldeAdmin } from "@/lib/parrainage/types";
@@ -108,7 +109,7 @@ function FichePartenaire() {
   const colonnesAgents: Colonne<Agent>[] = [
     { cle: "nom", entete: "Agent", rendu: (a) => <Personne nom={a.name} detail={a.email} /> },
     { cle: "code", entete: "Code", rendu: (a) => <CodeParrainage code={a.code?.code} copiable /> },
-    { cle: "part", entete: "Part", className: "tabular-nums", rendu: (a) => `${pourcentage(a.rate)} de sa commission` },
+    { cle: "part", entete: "Part de sa commission", className: "tabular-nums", rendu: (a) => resumeDesTaux(a.rate, a.equipment_rate) },
     { cle: "boutiques", entete: "Boutiques", className: "text-right tabular-nums", rendu: (a) => a.shops_count },
     {
       cle: "etat",
@@ -195,7 +196,7 @@ function FichePartenaire() {
             vide={<EtatVide icone={Users} titre="Aucun agent" description="Le partenaire crée ses agents depuis son espace." />}
             carte={(a) => (
               <div className="flex items-center justify-between gap-2">
-                <Personne nom={a.name} detail={`${pourcentage(a.rate)} de sa commission · ${compte(a.shops_count, "boutique", "boutiques")}`} />
+                <Personne nom={a.name} detail={`${resumeDesTaux(a.rate, a.equipment_rate)} · ${compte(a.shops_count, "boutique", "boutiques")}`} />
                 <CodeParrainage code={a.code?.code} />
               </div>
             )}
@@ -244,9 +245,9 @@ function FichePartenaire() {
                 <CardTitle className="text-base">Contrat</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
-                <p>
-                  Taux : <span className="font-semibold">{pourcentage(p.rate)}</span> de chaque paiement
-                </p>
+                {phrasesDesTaux(p.rate, p.equipment_rate, "paiement").map((phrase) => (
+                  <p key={phrase}>{phrase}</p>
+                ))}
                 <p>{periodeDuContrat(p.contract_start, p.contract_end, { debutDePhrase: true })}</p>
                 {p.terms.length > 1 && (
                   <details className="text-xs text-muted-foreground">
@@ -254,7 +255,7 @@ function FichePartenaire() {
                     <ul className="mt-2 space-y-1">
                       {p.terms.slice(1).map((c) => (
                         <li key={c.valid_from}>
-                          Depuis le {dateHeure(c.valid_from)} : {pourcentage(c.rate)}, {periodeDuContrat(c.contract_start, c.contract_end)}
+                          Depuis le {dateHeure(c.valid_from)} : {resumeDesTaux(c.rate, c.equipment_rate)}, {periodeDuContrat(c.contract_start, c.contract_end)}
                           {c.reason ? ` (${c.reason})` : ""}
                         </li>
                       ))}
@@ -318,8 +319,7 @@ function FichePartenaire() {
         <DialogueConditions
           ouvert
           avecDates
-          libelleTaux="Taux sur chaque paiement (%)"
-          initial={{ rate: courant?.rate ?? "", start: courant?.contract_start ?? "", end: courant?.contract_end ?? "" }}
+          initial={{ rate: courant?.rate ?? "", equipment_rate: courant?.equipment_rate ?? "", start: courant?.contract_start ?? "", end: courant?.contract_end ?? "" }}
           enCours={ecrire.isPending}
           onFermer={() => setGeste(null)}
           onValider={(c) => faire(`/partners/admin/partenaires/${id}/conditions/`, c, "Conditions enregistrées.")}

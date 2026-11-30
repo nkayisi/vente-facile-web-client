@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { agentsDesBoutiques, comptesDesPuces, filtrerBoutiques } from "./boutiques";
+import { comptesDesPuces, filtrerBoutiques } from "./boutiques";
 import type { EtablissementAmene } from "./types";
 
 let n = 0;
@@ -44,6 +44,5 @@ describe("les puces des boutiques", () => {
   it("filtre par agent, et « moi » veut dire inscrite par le partenaire", () => {
     expect(comptesDesPuces(LISTE, "a1").tous).toBe(2);
     expect(comptesDesPuces(LISTE, "moi").tous).toBe(3);
-    expect(agentsDesBoutiques(LISTE)).toEqual([AWA]);
   });
 });

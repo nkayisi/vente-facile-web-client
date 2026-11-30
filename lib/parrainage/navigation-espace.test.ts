@@ -31,17 +31,17 @@ describe("la navigation de l'espace", () => {
   });
 
   it("ne garde en haut que les rubriques : ni Inscrire, ni Mon affiche, ni Notifications, ni Mon compte", () => {
-    expect(entreesDuHaut("partenaire").map((e) => e.cle)).toEqual(["accueil", "boutiques", "prospects", "agents", "finance"]);
-    expect(entreesDuHaut("agent").map((e) => e.cle)).toEqual(["accueil", "boutiques", "prospects", "finance"]);
+    expect(entreesDuHaut("partenaire").map((e) => e.cle)).toEqual(["accueil", "boutiques", "materiel", "prospects", "agents", "finance"]);
+    expect(entreesDuHaut("agent").map((e) => e.cle)).toEqual(["accueil", "boutiques", "materiel", "prospects", "finance"]);
   });
 
   it("met Mon compte et Mon affiche dans le menu du compte", () => {
     for (const role of ROLES) expect(entreesDuCompte(role).map((e) => e.cle)).toEqual(["compte", "affiche"]);
   });
 
-  it("met dans « Plus » les agents, les prospects, les notifications et le compte, jamais l'affiche", () => {
-    expect(entreesDePlus("partenaire").map((e) => e.cle)).toEqual(["agents", "prospects", "notifications", "compte"]);
-    expect(entreesDePlus("agent").map((e) => e.cle)).toEqual(["prospects", "notifications", "compte"]);
+  it("met dans « Plus » le matériel, les agents, les prospects, les notifications et le compte, jamais l'affiche", () => {
+    expect(entreesDePlus("partenaire").map((e) => e.cle)).toEqual(["materiel", "agents", "prospects", "notifications", "compte"]);
+    expect(entreesDePlus("agent").map((e) => e.cle)).toEqual(["materiel", "prospects", "notifications", "compte"]);
   });
 
   it("ne propose « Mes agents » qu'au partenaire", () => {
@@ -90,5 +90,7 @@ describe("la navigation de l'espace", () => {
     expect(plusEstActif("agent", "/parrainage/agents")).toBe(false);
     expect(plusEstActif("agent", "/parrainage/finance")).toBe(false);
     expect(plusEstActif("agent", "/parrainage/notifications")).toBe(true);
+    // Le matériel est pour les deux rôles : un agent vend aussi des appareils.
+    expect(plusEstActif("agent", "/parrainage/materiel")).toBe(true);
   });
 });

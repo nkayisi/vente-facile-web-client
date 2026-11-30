@@ -10,9 +10,10 @@
  * La recherche et le tri passent par le serveur ; les puces et le filtre par
  * agent se font ici (`lib/parrainage/boutiques.ts`), la liste n'étant pas paginée.
  */
-import { BellRing, Phone, Store, UserPlus } from "lucide-react";
-import { Suspense } from "react";
+import { BellRing, Check, Phone, Store, UserPlus } from "lucide-react";
+import { Suspense, useState } from "react";
 
+import { ChampRecherche } from "@/components/parrainage/commun/champ-recherche";
 import { Pastille } from "@/components/parrainage/commun/pastille";
 import { useOnglet } from "@/components/parrainage/commun/use-onglet";
 import { LigneRelance } from "@/components/parrainage/pilotage/carte-a-relancer";
@@ -23,14 +24,15 @@ import { BarreOutils, PucesFiltres } from "@/components/parrainage/tableau/barre
 import { EtatVide } from "@/components/parrainage/tableau/etat-vide";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { CommandItem } from "@/components/ui/command";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { montant } from "@/lib/admin/format";
-import { agentsDesBoutiques, comptesDesPuces, filtrerBoutiques, PUCES_BOUTIQUES, type PuceBoutique } from "@/lib/parrainage/boutiques";
+import { comptesDesPuces, filtrerBoutiques, PUCES_BOUTIQUES, type PuceBoutique } from "@/lib/parrainage/boutiques";
 import { jourCourt } from "@/lib/parrainage/dates";
 import { STATUTS_ABONNEMENT, TON_ABONNEMENT } from "@/lib/parrainage/libelles";
-import type { EtablissementAmene, Relance } from "@/lib/parrainage/types";
+import type { AgentDuPartenaire, EtablissementAmene, Page, Relance } from "@/lib/parrainage/types";
 import { messageDe, useLecture } from "@/lib/parrainage/use-parrainage";
 import { useListe } from "@/lib/parrainage/use-liste";
 import { cn } from "@/lib/utils";
@@ -215,7 +217,14 @@ function ListeBoutiques() {
   const puce = liste.filtres.puce as PuceBoutique;
   const comptes = comptesDesPuces(toutes, liste.filtres.agent);
   const visibles = filtrerBoutiques(toutes, puce, liste.filtres.agent);
-  const agents = partenaire ? agentsDesBoutiques(toutes) : [];
+  // ⚠ L'équipe vient du SERVEUR, plus des boutiques chargées : un agent disparaissait
+  // du filtre dès qu'une recherche ne gardait aucune de ses boutiques.
+  const equipe = useLecture<Page<AgentDuPartenaire>>("/partners/espace/agents/", { page_size: 1 }, partenaire);
+  const [agentFiltre, setAgentFiltre] = useState<string | null>(null);
+  const filtreAgent = (valeur: string, nom: string | null) => {
+    setAgentFiltre(nom);
+    liste.filtrer("agent", valeur);
+  };
   const filtrePose = Boolean(liste.params.q) || puce !== "tous" || liste.filtres.agent !== "tous";
 
   return (
@@ -228,21 +237,46 @@ function ListeBoutiques() {
         unite={["boutique", "boutiques"]}
         actions={
           <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-            {partenaire && agents.length > 0 && (
-              <Select value={liste.filtres.agent} onValueChange={(v) => liste.filtrer("agent", v)}>
-                <SelectTrigger className="h-9 flex-1 sm:w-44 sm:flex-none" aria-label="Inscrite par">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="tous">Toute l&apos;équipe</SelectItem>
-                  <SelectItem value="moi">Par moi</SelectItem>
-                  {agents.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            {partenaire && ((equipe.data?.count ?? 0) > 0 || liste.filtres.agent !== "tous") && (
+              <ChampRecherche<AgentDuPartenaire>
+                libelleAccessible="Inscrite par"
+                className="flex-1 sm:w-44 sm:flex-none"
+                chemin="/partners/espace/agents/"
+                valeur={liste.filtres.agent === "moi" ? "Par moi" : liste.filtres.agent === "tous" ? null : agentFiltre}
+                placeholder="Toute l'équipe"
+                placeholderRecherche="Nom, zone ou code de l'agent"
+                vide="Aucun de vos agents ne correspond."
+                cle={(a) => a.id}
+                estChoisi={(a) => a.id === liste.filtres.agent}
+                onChoisir={(a) => filtreAgent(a.id, a.name)}
+                rendu={(a) => (
+                  <>
+                    <p className="truncate">{a.name}</p>
+                    {!a.is_active && <p className="text-xs text-muted-foreground">Désactivé</p>}
+                  </>
+                )}
+                avant={(fermer) => (
+                  <>
+                    {[
+                      { valeur: "tous", libelle: "Toute l'équipe" },
+                      { valeur: "moi", libelle: "Par moi" },
+                    ].map((o) => (
+                      <CommandItem
+                        key={o.valeur}
+                        value={`choix-${o.valeur}`}
+                        onSelect={() => {
+                          filtreAgent(o.valeur, null);
+                          fermer();
+                        }}
+                        className="justify-between"
+                      >
+                        {o.libelle}
+                        <Check className={cn("h-4 w-4", liste.filtres.agent === o.valeur ? "opacity-100" : "opacity-0")} aria-hidden />
+                      </CommandItem>
+                    ))}
+                  </>
+                )}
+              />
             )}
             <Select value={liste.filtres.ordre} onValueChange={(v) => liste.filtrer("ordre", v)}>
               <SelectTrigger className="h-9 flex-1 sm:w-44 sm:flex-none" aria-label="Trier">

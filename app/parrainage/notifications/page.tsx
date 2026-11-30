@@ -8,7 +8,20 @@
  * Toucher une notification non lue la marque lue ; « Tout marquer lu » vide la
  * pastille de la barre. Marquer lu n'engage rien : permis même après le contrat.
  */
-import { Bell, CalendarClock, CheckCheck, CircleSlash, HandCoins, Inbox, Store, Wallet, type LucideIcon } from "lucide-react";
+import {
+  Bell,
+  CalendarClock,
+  CheckCheck,
+  CircleSlash,
+  HandCoins,
+  Inbox,
+  PackageCheck,
+  PackageOpen,
+  Smartphone,
+  Store,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { AdminPagination } from "@/components/admin/admin-pagination";
@@ -30,6 +43,9 @@ const ICONES: Record<Evenement["kind"], LucideIcon> = {
   payout_received: Wallet,
   payout_requested: Inbox,
   payout_refused: CircleSlash,
+  stock_received: PackageOpen,
+  equipment_sale_settled: PackageCheck,
+  equipment_payment_failed: Smartphone,
 };
 
 const TONS: Record<Evenement["kind"], string> = {
@@ -39,6 +55,9 @@ const TONS: Record<Evenement["kind"], string> = {
   payout_received: "bg-chart-2/15 text-chart-2",
   payout_requested: "bg-warning/15 text-warning",
   payout_refused: "bg-destructive/10 text-destructive",
+  stock_received: "bg-primary/10 text-primary",
+  equipment_sale_settled: "bg-success/15 text-success",
+  equipment_payment_failed: "bg-destructive/10 text-destructive",
 };
 
 function heure(iso: string): string {

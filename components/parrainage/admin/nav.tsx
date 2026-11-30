@@ -8,7 +8,7 @@
  * aller le chercher.
  */
 import type { LucideIcon } from "lucide-react";
-import { Activity, Handshake, LayoutDashboard, Store, UserCheck, Wallet } from "lucide-react";
+import { Activity, Handshake, LayoutDashboard, Package, Store, UserCheck, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -29,6 +29,7 @@ const ONGLETS: Onglet[] = [
   { href: "/admin/parrainage/partenaires", titre: "Partenaires", icone: Handshake },
   { href: "/admin/parrainage/agents", titre: "Agents", icone: UserCheck },
   { href: "/admin/parrainage/etablissements", titre: "Établissements", icone: Store },
+  { href: "/admin/parrainage/materiel", titre: "Matériel", icone: Package },
   { href: "/admin/parrainage/finance", titre: "Finance", icone: Wallet, compteur: "demandes" },
   { href: "/admin/parrainage/suivi", titre: "Suivi", icone: Activity, compteur: "anomalies" },
 ];

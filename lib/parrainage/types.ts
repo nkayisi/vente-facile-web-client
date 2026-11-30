@@ -30,7 +30,10 @@ export interface SoldeParDevise {
 
 export interface Conditions {
   valid_from: string;
-  rate: string;
+  /** Le taux sur les abonnements ; `null` : rien sur cette source. */
+  rate: string | null;
+  /** Le taux sur le matériel vendu ; `null` : rien sur cette source. */
+  equipment_rate: string | null;
   contract_start: string | null;
   contract_end: string | null;
   reason: string;
@@ -53,6 +56,7 @@ export interface Partenaire {
   zone: string;
   code: CodeDeParrainage | null;
   rate: string | null;
+  equipment_rate: string | null;
   contract_start: string | null;
   contract_end: string | null;
   contract_ended: boolean;
@@ -72,6 +76,7 @@ export interface Agent {
   zone: string;
   code: CodeDeParrainage | null;
   rate: string | null;
+  equipment_rate: string | null;
   is_active: boolean;
   is_direct: boolean;
   partner_id: string | null;
@@ -136,11 +141,17 @@ export interface Commission {
   created_at: string;
   month: string;
   kind: "normal" | "catch_up" | "reversal";
+  /** Un abonnement payé, ou un appareil vendu. */
+  origin: "subscription" | "equipment";
   creditor: Creancier;
   debtor?: Personne | null;
-  organization: Personne;
+  /** `null` pour l'acheteur libre d'une vente de matériel. */
+  organization: Personne | null;
+  /** La boutique, ou l'acheteur d'un appareil. */
+  buyer: string;
+  sale: { id: string; number: string } | null;
   payment_reference?: string;
-  paid_at: string;
+  paid_at: string | null;
   /** Absent pour un agent : c'est l'assiette de sa commission. */
   payment_amount?: string;
   basis?: string;
@@ -255,7 +266,7 @@ export interface Moi {
   referrals_open: boolean;
   read_only: boolean;
   unread_events: number;
-  contract?: { rate: string; start: string | null; end: string | null } | null;
+  contract?: { rate: string | null; equipment_rate: string | null; start: string | null; end: string | null } | null;
   partner?: { name: string } | null;
 }
 
@@ -285,6 +296,7 @@ export interface AgentDuPartenaire extends CoordonneesVersement {
   zone: string;
   code: CodeDeParrainage | null;
   share: string | null;
+  equipment_share: string | null;
   is_active: boolean;
   shops_count: number;
   created_at: string;
@@ -293,7 +305,16 @@ export interface AgentDuPartenaire extends CoordonneesVersement {
 
 export interface Evenement {
   id: string;
-  kind: "shop_registered" | "first_payment" | "trial_expiring" | "payout_received" | "payout_requested" | "payout_refused";
+  kind:
+    | "shop_registered"
+    | "first_payment"
+    | "trial_expiring"
+    | "payout_received"
+    | "payout_requested"
+    | "payout_refused"
+    | "stock_received"
+    | "equipment_sale_settled"
+    | "equipment_payment_failed";
   payload: Record<string, string | null>;
   created_at: string;
   read_at: string | null;
@@ -450,6 +471,7 @@ export interface TableauAdmin {
   kpis: KpisPilotage;
   money: {
     commissions: MontantCompare[];
+    commissions_by_origin: Record<"subscription" | "equipment", MontantCompare[]>;
     payouts: MontantCompare[];
     collected: MontantCompare[];
     due_now?: { platform?: MontantDevise[]; partners?: MontantDevise[]; to_me?: MontantDevise[] };
@@ -459,6 +481,7 @@ export interface TableauAdmin {
     due_to_agents?: MontantDevise[];
   };
   series: SeriesPilotage & { commissions: Record<string, string[]>; payouts: Record<string, string[]>; collected: Record<string, string[]> };
+  equipment: MaterielPilotage;
   funnel: EntonnoirPilotage;
   relances: ResumeRelances;
   estimate: Estimation;
@@ -476,6 +499,7 @@ export interface TableauEspace {
   kpis: KpisPilotage;
   money: {
     earned: MontantCompare[];
+    earned_by_origin: Record<"subscription" | "equipment", MontantCompare[]>;
     received: MontantCompare[];
     due_to_me: MontantDevise[];
     owed_to_agents?: MontantCompare[];
@@ -483,6 +507,7 @@ export interface TableauEspace {
     due_to_agents?: MontantDevise[];
   };
   series: SeriesPilotage & { earned: Record<string, string[]>; received: Record<string, string[]> };
+  equipment: MaterielPilotage;
   funnel: EntonnoirPilotage;
   relances: ResumeRelances;
   estimate: Estimation;
@@ -528,4 +553,128 @@ export interface ComptesProspects {
   converted: number;
   lost: number;
   conversion: number | null;
+}
+
+// ── Le matériel ──────────────────────────────────────────────────────────────
+
+/** Le matériel d'un tableau de bord : ventes réglées par devise, appareils confiés. */
+export interface MaterielPilotage {
+  sales_settled: MontantCompare[];
+  sales_settled_count: number;
+  awaiting_payment: number;
+  awaiting_over_7_days: number;
+  units_held: number;
+  stock_value: Array<{ currency: string; amount: string }>;
+}
+
+export type GenreArticle = "terminal" | "printer" | "other";
+
+export interface ArticleMateriel {
+  id: string;
+  name: string;
+  kind: GenreArticle;
+  kind_label: string;
+  description: string;
+  is_active: boolean;
+  /** Un prix par devise ; une devise absente : l'article ne s'y vend pas. */
+  prices: Array<{ currency: string; amount: string }>;
+  /** Appareils confiés (au réseau pour l'admin, à moi dans l'espace). */
+  held_units: number | null;
+  created_at: string;
+}
+
+export interface Detenteur {
+  type: "partner" | "agent";
+  id: string;
+  name: string;
+  is_active: boolean;
+  partner: { id: string; name: string } | null;
+}
+
+export interface Detention {
+  id: string;
+  /** L'article et ses prix : ce que le détenteur peut vendre, et dans quelles devises. */
+  item: { id: string; name: string; kind: GenreArticle; is_active: boolean; prices: Array<{ currency: string; amount: string }> };
+  holder: Detenteur;
+  units: number;
+  updated_at: string;
+}
+
+export interface MouvementStock {
+  id: string;
+  created_at: string;
+  item: { id: string; name: string; kind: GenreArticle; is_active: boolean };
+  holder: Detenteur;
+  units: number;
+  balance_after: number;
+  kind: string;
+  kind_label: string;
+  group_id: string | null;
+  sale: { id: string; number: string } | null;
+  reason: string;
+  recorded_by: string | null;
+  recorded_by_role: string;
+  on_behalf: boolean;
+}
+
+export type StatutVente = "awaiting_payment" | "confirmed" | "cancelled";
+
+export interface VenteMateriel {
+  id: string;
+  number: string;
+  status: StatutVente;
+  status_label: string;
+  channel: "" | "admin_cash" | "mobile_money";
+  channel_label: string | null;
+  seller: Detenteur;
+  /** `name` : ce qu'on affiche (la boutique liée, sinon le client libre) ; `free_name` : le client libre seul. */
+  buyer: { organization: { id: string; name: string } | null; name: string; free_name: string; phone: string };
+  currency: string;
+  total: string;
+  units: number;
+  sold_at: string;
+  confirmed_at: string | null;
+  cancelled_at: string | null;
+  outcome: string;
+  created_at: string;
+}
+
+export interface PaiementMateriel {
+  id: string;
+  reference: string;
+  amount: string;
+  currency: string;
+  operator: string;
+  status: "pending" | "completed" | "failed";
+  created_at: string;
+  paid_at: string | null;
+  failure_reason: string;
+  initiated_by_role: string;
+}
+
+/** Une commission d'une vente : l'agent n'en lit que le montant (`kind`, `month`). */
+export interface CommissionDeVente {
+  amount: string;
+  kind: string;
+  month: string;
+  creditor?: string;
+  creditor_type?: "partner" | "agent";
+  debtor?: string | null;
+  basis?: string;
+  rate?: string;
+}
+
+export interface VenteMaterielDetail extends VenteMateriel {
+  lines: Array<{ item: { id: string; name: string; kind: GenreArticle }; units: number; unit_price: string; line_total: string }>;
+  payments: PaiementMateriel[];
+  commissions: CommissionDeVente[];
+  note: string;
+  cash_reference: string;
+  declared_by?: string | null;
+  declared_by_role: string;
+  cancel_reason: string;
+  cancelled_by_role: string;
+  evaluated_at: string | null;
+  /** Dans l'espace : ma vente, ou celle d'un de mes agents. */
+  is_mine?: boolean;
 }

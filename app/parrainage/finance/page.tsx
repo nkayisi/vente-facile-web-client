@@ -43,6 +43,7 @@ import { estPositif, sommeDecimale, totauxParDevise } from "@/lib/parrainage/mon
 import { relevesParMois } from "@/lib/parrainage/releves";
 import type { Commission, Page, Releve, SoldesEspace, Versement } from "@/lib/parrainage/types";
 import { messageDe, useEcriture, useLecture } from "@/lib/parrainage/use-parrainage";
+import { sourceDeLaLigne, titreDeLaLigne, verbeDuPaiement } from "@/lib/parrainage/commissions";
 import { useListe } from "@/lib/parrainage/use-liste";
 import { cn } from "@/lib/utils";
 
@@ -331,9 +332,9 @@ function OngletCommissions({ sens }: { sens: "mien" | "du" }) {
                   {negatif ? <Undo2 className="h-4 w-4" aria-hidden /> : <ArrowDownLeft className="h-4 w-4" aria-hidden />}
                 </span>
                 <div className="min-w-0 flex-1 space-y-1">
-                  <p className="truncate font-medium">{c.organization.name}</p>
+                  <p className="truncate font-medium">{titreDeLaLigne(c)}</p>
                   <p className="text-xs text-muted-foreground">
-                    Paiement du {jourCourt(c.paid_at)}
+                    {sourceDeLaLigne(c)} · {verbeDuPaiement(c).toLowerCase()} {jourCourt(c.paid_at)}
                     {partenaire && c.payment_amount ? ` · ${montant(c.payment_amount, c.currency)}` : ""}
                     {partenaire && c.rate ? ` à ${pourcentage(c.rate)}` : ""}
                     {sens === "du" ? ` · pour ${c.creditor.name}` : ""}

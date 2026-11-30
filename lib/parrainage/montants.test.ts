@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { estPositif, sommeDecimale, totauxParDevise } from "./montants";
+import { estPositif, produitDecimal, sommeDecimale, totauxParDevise } from "./montants";
 
 describe("sommeDecimale", () => {
   it("additionne sans erreur de virgule flottante", () => {
@@ -57,5 +57,14 @@ describe("estPositif", () => {
     [null, false],
   ])("%s → %s", (valeur, attendu) => {
     expect(estPositif(valeur as string | null)).toBe(attendu);
+  });
+});
+
+describe("produitDecimal", () => {
+  it("multiplie un prix par un nombre d'appareils, aux décimales du prix", () => {
+    expect(produitDecimal("120.50", 3)).toBe("361.50");
+    expect(produitDecimal("0.10", 3)).toBe("0.30");
+    expect(produitDecimal("45000", 2)).toBe("90000");
+    expect(produitDecimal("120.00", 0)).toBe("0.00");
   });
 });

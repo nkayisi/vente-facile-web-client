@@ -34,12 +34,13 @@ import {
   Home,
   LayoutGrid,
   LogOut,
+  type LucideIcon,
+  Package,
   QrCode,
   Store,
   UserPlus,
   UserRound,
   Users,
-  type LucideIcon,
 } from "lucide-react";
 
 import { SessionMonitor } from "@/components/auth/session-monitor";
@@ -79,6 +80,7 @@ import { cn } from "@/lib/utils";
 const ICONES: Record<CleEntree | "inscrire", LucideIcon> = {
   accueil: Home,
   boutiques: Store,
+  materiel: Package,
   inscrire: UserPlus,
   finance: Coins,
   agents: Users,

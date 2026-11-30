@@ -23,13 +23,23 @@ export const ISSUES: Record<string, string> = {
   partner_inactive: "Partenaire fermé",
   agent_inactive: "Agent désactivé",
   zero_amount: "Montant nul",
-  hors_periode: "Hors période",
+  outside_period: "Hors période",
+  not_eligible: "Aucun taux sur cette source",
+};
+
+/** D'où vient une commission : un abonnement payé, ou un appareil vendu. */
+export const ORIGINES: Record<string, string> = {
+  subscription: "Abonnement",
+  equipment: "Matériel",
 };
 
 export const ANOMALIES: Record<string, string> = {
   attribution_failed: "Rattachement impossible à l'inscription",
   evaluation_failed: "Évaluation d'un paiement impossible",
   payment_no_longer_completed: "Paiement qui n'est plus encaissé",
+  equipment_double_payment: "Vente de matériel payée deux fois",
+  equipment_payment_mismatch: "Paiement de matériel différent de la vente",
+  equipment_evaluation_failed: "Commission de matériel impossible",
 };
 
 export const EVENEMENTS: Record<string, string> = {
@@ -39,6 +49,48 @@ export const EVENEMENTS: Record<string, string> = {
   payout_received: "Versement reçu",
   payout_requested: "Versement demandé",
   payout_refused: "Demande de versement refusée",
+  stock_received: "Matériel reçu",
+  equipment_sale_settled: "Vente de matériel réglée",
+  equipment_payment_failed: "Paiement Mobile Money échoué",
+};
+
+/** Le matériel : genres d'article, mouvements du stock, états et canaux d'une vente. */
+export const GENRES_ARTICLE: Record<string, string> = {
+  terminal: "Terminal POS",
+  printer: "Imprimante Bluetooth",
+  other: "Autre",
+};
+
+export const MOUVEMENTS_STOCK: Record<string, string> = {
+  issue: "Remis par l'administration",
+  return: "Repris par l'administration",
+  transfer: "Transfert",
+  sale: "Vendu",
+  sale_cancel: "Vente annulée",
+  adjustment: "Ajustement",
+};
+
+export const STATUTS_VENTE: Record<string, string> = {
+  awaiting_payment: "À régler",
+  confirmed: "Réglée",
+  cancelled: "Annulée",
+};
+
+export const TON_VENTE: Record<string, Ton> = {
+  awaiting_payment: "attention",
+  confirmed: "succes",
+  cancelled: "neutre",
+};
+
+export const CANAUX_VENTE: Record<string, string> = {
+  admin_cash: "Espèces remises à l'administration",
+  mobile_money: "Mobile Money",
+};
+
+export const STATUTS_PAIEMENT: Record<string, string> = {
+  pending: "En attente",
+  completed: "Encaissé",
+  failed: "Échoué",
 };
 
 export const STATUTS_ABONNEMENT: Record<string, string> = {
@@ -96,6 +148,19 @@ export const ACTES: Record<string, string> = {
   payout_request_cancel: "Demande annulée",
   payout_request_settle: "Demande réglée",
   payout_request_refuse: "Demande refusée",
+  equipment_item_create: "Article créé",
+  equipment_item_edit: "Article modifié",
+  equipment_price_set: "Prix d'un article",
+  equipment_stock_issue: "Matériel remis",
+  equipment_stock_return: "Matériel repris",
+  equipment_stock_transfer: "Matériel transféré",
+  equipment_stock_adjust: "Stock ajusté",
+  equipment_sale_declare: "Vente déclarée",
+  equipment_sale_record: "Vente enregistrée",
+  equipment_sale_collect: "Vente encaissée",
+  equipment_sale_cancel: "Vente annulée",
+  equipment_sale_buyer: "Acheteur lié",
+  equipment_payment_initiate: "Paiement Mobile Money lancé",
 };
 
 /** Le ton d'un acte : ce qui retire ou annule se lit autrement que ce qui crée. */
@@ -104,6 +169,9 @@ export const TON_ACTE: Record<string, Ton> = {
   agent_deactivate: "danger",
   payout_cancel: "danger",
   payout_request_refuse: "danger",
+  equipment_sale_cancel: "danger",
+  equipment_stock_adjust: "attention",
+  equipment_sale_collect: "succes",
   attribution_correct: "attention",
   document_view: "attention",
   partner_reopen: "succes",

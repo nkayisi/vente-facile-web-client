@@ -43,6 +43,7 @@ import { Entonnoir } from "./entonnoir";
 import { Evolution } from "./evolution";
 import { GraphiqueFinance } from "./graphique-finance";
 import { GraphiqueComptes } from "./graphique-comptes";
+import { RangeeMateriel } from "./rangee-materiel";
 import { SelecteurPeriode } from "./selecteur-periode";
 import { TuileKpi } from "./tuile-kpi";
 import { usePeriode } from "./use-periode";
@@ -148,6 +149,14 @@ export function TableauDeBordAdmin({ partner, agent, demandes }: { partner?: str
         />
         <CarteEstimation estimation={t?.estimate} public="admin" chargement={charge} />
       </div>
+
+      <RangeeMateriel
+        materiel={t?.equipment}
+        commissions={t?.money.commissions_by_origin?.equipment}
+        precedente={precedente}
+        chargement={charge}
+        titreCommissions={global ? "Commissions du réseau sur le matériel" : "Commissions sur le matériel"}
+      />
 
       <CarteARelancer
         resume={t?.relances}

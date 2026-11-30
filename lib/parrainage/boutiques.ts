@@ -58,10 +58,3 @@ export function comptesDesPuces(liste: EtablissementAmene[], agent = "tous"): Re
   }
   return comptes;
 }
-
-/** Les agents présents dans la liste, par nom, pour le filtre du partenaire. */
-export function agentsDesBoutiques(liste: EtablissementAmene[]): Array<{ id: string; name: string }> {
-  const vus = new Map<string, string>();
-  for (const b of liste) if (b.agent) vus.set(b.agent.id, b.agent.name);
-  return [...vus].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "fr"));
-}

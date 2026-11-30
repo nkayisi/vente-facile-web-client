@@ -48,3 +48,21 @@ export function estPositif(valeur: string | null | undefined): boolean {
   if (!v || v.startsWith("-")) return false;
   return /[1-9]/.test(v);
 }
+
+/**
+ * Un prix multiplié par un nombre ENTIER d'appareils, en entiers : « 120.50 »
+ * × 3 rend « 361.50 », aux décimales du prix.
+ *
+ * ⚠ Un APERÇU seulement : le total qui compte est celui du serveur, qui lit le
+ * prix du catalogue au moment de la vente.
+ */
+export function produitDecimal(prix: string | null | undefined, nombre: number): string {
+  const t = (prix ?? "0").trim() || "0";
+  const negatif = t.startsWith("-");
+  const [entier, fraction = ""] = t.replace(/^[-+]/, "").split(".");
+  const decimales = fraction.length;
+  const unites = BigInt(`${entier || "0"}${fraction}`) * BigInt(Math.max(0, Math.trunc(nombre)));
+  const brut = unites.toString().padStart(decimales + 1, "0");
+  const signe = negatif && unites !== BigInt(0) ? "-" : "";
+  return decimales ? `${signe}${brut.slice(0, -decimales)}.${brut.slice(-decimales)}` : `${signe}${brut}`;
+}

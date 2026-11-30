@@ -22,7 +22,8 @@ import { EtatVide } from "@/components/parrainage/tableau/etat-vide";
 import { MenuLigne } from "@/components/parrainage/tableau/menu-ligne";
 import { TableauAdaptatif, type Colonne } from "@/components/parrainage/tableau/tableau-adaptatif";
 import { Button } from "@/components/ui/button";
-import { compte, pourcentage } from "@/lib/admin/format";
+import { compte } from "@/lib/admin/format";
+import { resumeDesTaux } from "@/lib/parrainage/commissions";
 import { corpsDuCompte } from "@/lib/parrainage/formulaires";
 import type { Agent, Page } from "@/lib/parrainage/types";
 import { RefusParrainage, messageDe, useEcriture, useLecture } from "@/lib/parrainage/use-parrainage";
@@ -81,7 +82,7 @@ export default function Agents() {
       className: "tabular-nums",
       rendu: (a) => (
         <span>
-          {pourcentage(a.rate)}
+          {resumeDesTaux(a.rate, a.equipment_rate)}
           <span className="block text-xs text-muted-foreground">{a.is_direct ? "du paiement" : "de la commission"}</span>
         </span>
       ),
@@ -161,7 +162,7 @@ export default function Agents() {
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <CodeParrainage code={a.code?.code} />
                 <span className="text-muted-foreground">
-                  {pourcentage(a.rate)} · {compte(a.shops_count, "boutique", "boutiques")}
+                  {resumeDesTaux(a.rate, a.equipment_rate)} · {compte(a.shops_count, "boutique", "boutiques")}
                 </span>
               </div>
               <div className="text-xs text-muted-foreground">

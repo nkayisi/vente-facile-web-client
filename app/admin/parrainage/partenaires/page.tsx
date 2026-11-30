@@ -23,7 +23,8 @@ import { EtatVide } from "@/components/parrainage/tableau/etat-vide";
 import { MenuLigne } from "@/components/parrainage/tableau/menu-ligne";
 import { TableauAdaptatif, type Colonne } from "@/components/parrainage/tableau/tableau-adaptatif";
 import { Button } from "@/components/ui/button";
-import { compte, pourcentage } from "@/lib/admin/format";
+import { compte } from "@/lib/admin/format";
+import { resumeDesTaux } from "@/lib/parrainage/commissions";
 import { corpsDuCompte } from "@/lib/parrainage/formulaires";
 import type { Page, Partenaire } from "@/lib/parrainage/types";
 import { RefusParrainage, messageDe, useEcriture, useLecture } from "@/lib/parrainage/use-parrainage";
@@ -70,7 +71,7 @@ export default function Partenaires() {
       rendu: (p) => <Personne nom={p.name} detail={[p.email, p.zone].filter(Boolean).join(" · ")} />,
     },
     { cle: "code", entete: "Code", rendu: (p) => <CodeParrainage code={p.code?.code} copiable /> },
-    { cle: "taux", entete: "Taux", className: "tabular-nums", rendu: (p) => pourcentage(p.rate) },
+    { cle: "taux", entete: "Taux", className: "tabular-nums", rendu: (p) => resumeDesTaux(p.rate, p.equipment_rate) },
     {
       cle: "contrat",
       entete: "Contrat",
@@ -159,7 +160,7 @@ export default function Partenaires() {
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <CodeParrainage code={p.code?.code} />
                 <span className="text-muted-foreground">
-                  {pourcentage(p.rate)} · {compte(p.shops_count, "boutique", "boutiques")} · {compte(p.agents_count, "agent", "agents")}
+                  {resumeDesTaux(p.rate, p.equipment_rate)} · {compte(p.shops_count, "boutique", "boutiques")} · {compte(p.agents_count, "agent", "agents")}
                 </span>
               </div>
             </div>
