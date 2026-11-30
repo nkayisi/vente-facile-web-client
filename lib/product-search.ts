@@ -1,5 +1,5 @@
 import { getProducts, type Product, type ProductFilters } from "@/actions/products.actions";
-import type { AsyncSelectOption } from "@/components/ui/searchable-select-async";
+import type { AsyncSearchResult } from "@/components/ui/searchable-select-async";
 
 export interface ProductSearchHandlerOptions {
   /** Filtres API additionnels (ex. `in_stock: true`) */
@@ -20,7 +20,7 @@ export function createProductSearchHandler(
   accessToken: string,
   organizationId: string,
   options?: ProductSearchHandlerOptions
-): (query: string) => Promise<AsyncSelectOption[]> {
+): (query: string) => Promise<AsyncSearchResult> {
   const pageSize = options?.pageSize ?? 30;
   const formatLabel = options?.formatLabel ?? defaultLabel;
   const extra = options?.extraFilters ?? {};
@@ -35,7 +35,8 @@ export function createProductSearchHandler(
     if (result.success && result.data) {
       const results = result.data.results || [];
       options?.onResults?.(results);
-      return results.map(p => ({ value: p.id, label: formatLabel(p) }));
+      // Le total du SERVEUR : la liste dit quand elle n'affiche qu'une partie.
+      return { options: results.map(p => ({ value: p.id, label: formatLabel(p) })), total: result.data.count };
     }
     return [];
   };

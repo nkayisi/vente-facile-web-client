@@ -533,6 +533,8 @@ export interface CreateQuotationData {
 // Filters
 export interface SaleFilters {
   status?: SaleStatus;
+  /** Plusieurs statuts en une liste : `["pending", "partially_paid"]`. */
+  status_in?: SaleStatus[];
   sale_type?: SaleType;
   customer?: string;
   register?: string;
@@ -964,6 +966,7 @@ export async function getSales(
   try {
     const params = new URLSearchParams();
     if (filters?.status) params.append("status", filters.status);
+    if (filters?.status_in?.length) params.append("status_in", filters.status_in.join(","));
     if (filters?.warehouse) params.append("warehouse", filters.warehouse);
     if (filters?.user) params.append("user", filters.user);
     if (filters?.sale_type) params.append("sale_type", filters.sale_type);
@@ -991,6 +994,40 @@ export async function getSales(
   } catch (error: unknown) {
     logSalesError("Get sales error", error);
     return { success: false, message: "Erreur lors de la récupération des ventes" };
+  }
+}
+
+/** Le résumé de la liste filtrée, PAR DEVISE : jamais une somme entre devises. */
+export interface SalesSummary {
+  count: number;
+  by_status: Partial<Record<SaleStatus, number>>;
+  by_currency: { currency: string; count: number; amount_due: string; amount_paid: string }[];
+}
+
+/**
+ * `GET /sales/pending-summary/` : mêmes filtres que la liste (statuts,
+ * recherche, périmètre), donc les relevés portent sur toute la liste filtrée,
+ * pas sur la page affichée.
+ */
+export async function getSalesSummary(
+  accessToken: string,
+  organizationId: string,
+  filters?: Pick<SaleFilters, "status_in" | "search" | "warehouse" | "user" | "overdue">
+): Promise<ApiResponse<SalesSummary>> {
+  try {
+    const params = new URLSearchParams();
+    if (filters?.status_in?.length) params.append("status_in", filters.status_in.join(","));
+    if (filters?.search) params.append("search", filters.search);
+    if (filters?.warehouse) params.append("warehouse", filters.warehouse);
+    if (filters?.user) params.append("user", filters.user);
+    if (filters?.overdue) params.append("overdue", "true");
+    const response = await axios.get(`${API_BASE_URL}/sales/pending-summary/?${params.toString()}`, {
+      headers: getHeaders(accessToken, organizationId),
+    });
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    logSalesError("Get sales summary error", error);
+    return { success: false, message: "Erreur lors de la lecture des relevés" };
   }
 }
 

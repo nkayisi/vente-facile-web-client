@@ -3,7 +3,9 @@
 import * as React from "react"
 
 import {
+  lireResultat,
   SearchableSelectAsync,
+  type AsyncSearchResult,
   type AsyncSelectOption,
 } from "@/components/ui/searchable-select-async"
 
@@ -39,7 +41,7 @@ interface SearchableSelectAsyncWithEmptyProps {
    */
   onValueChange: (value: string | null, label: string | null) => void
   /** Handler de recherche serveur (voir ``lib/select-search-handlers``) */
-  onSearch: (query: string) => Promise<AsyncSelectOption[]>
+  onSearch: (query: string) => Promise<AsyncSearchResult>
   /** Libellé de l'option vide (ex. "Aucune catégorie"). Défaut : "Aucun" */
   emptyLabel?: string
   /** Option à pré-charger (par ex. l'objet correspondant à ``value`` en édition) */
@@ -70,11 +72,15 @@ export function SearchableSelectAsyncWithEmpty({
 }: SearchableSelectAsyncWithEmptyProps) {
   // Décorer le handler pour préfixer l'option vide aux résultats serveur.
   const decoratedOnSearch = React.useCallback(
-    async (query: string): Promise<AsyncSelectOption[]> => {
-      const results = await onSearch(query)
+    async (query: string): Promise<AsyncSearchResult> => {
+      const { options: results, total } = lireResultat(await onSearch(query))
       // L'option vide reste toujours visible, indépendamment de la recherche.
       // Ainsi l'utilisateur peut effacer sa sélection même au milieu d'une recherche.
-      return [{ value: SENTINEL, label: emptyLabel }, ...results]
+      // Elle s'ajoute au total du serveur, sans quoi la liste se dirait tronquée d'une ligne.
+      return {
+        options: [{ value: SENTINEL, label: emptyLabel }, ...results],
+        total: total === undefined ? undefined : total + 1,
+      }
     },
     [onSearch, emptyLabel],
   )

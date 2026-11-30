@@ -3,6 +3,7 @@
 import * as React from "react"
 import { CheckIcon, ChevronsUpDown, Loader2 } from "lucide-react"
 
+import { PlusQueLaListe } from "@/components/shared/plus-que-la-liste"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
@@ -22,6 +23,29 @@ import {
 export interface AsyncSelectOption {
   value: string
   label: string
+  /** Une pastille de couleur devant le libellé (une rubrique de caisse, par exemple). */
+  color?: string
+}
+
+/** La pastille d'une option : rien sans couleur. */
+function Pastille({ color }: { color?: string }) {
+  if (!color) return null
+  return <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />
+}
+
+/**
+ * Ce qu'une recherche rend : les options, et (facultatif) combien le SERVEUR
+ * en a trouvé. Avec le total, la liste DIT quand elle n'affiche qu'une partie
+ * des résultats : sans lui, une recherche trop large se lisait comme complète,
+ * et l'article au-delà de la page restait introuvable sans un mot.
+ */
+export type AsyncSearchResult =
+  | AsyncSelectOption[]
+  | { options: AsyncSelectOption[]; total?: number }
+
+/** Une recherche rend des options seules, ou des options avec leur total : on lit l'une ou l'autre. */
+export function lireResultat(r: AsyncSearchResult): { options: AsyncSelectOption[]; total?: number } {
+  return Array.isArray(r) ? { options: r } : r
 }
 
 interface SearchableSelectAsyncProps {
@@ -33,7 +57,7 @@ interface SearchableSelectAsyncProps {
    * devoir maintenir un cache parallèle d'options côté caller.
    */
   onSelectOption?: (option: AsyncSelectOption) => void
-  onSearch: (query: string) => Promise<AsyncSelectOption[]>
+  onSearch: (query: string) => Promise<AsyncSearchResult>
   initialOptions?: AsyncSelectOption[]
   placeholder?: string
   searchPlaceholder?: string
@@ -85,8 +109,13 @@ export function SearchableSelectAsync({
   const [options, setOptions] = React.useState<AsyncSelectOption[]>(initialOptions)
   const [isSearching, setIsSearching] = React.useState(false)
   const [searchQuery, setSearchQuery] = React.useState("")
+  const [total, setTotal] = React.useState<number | undefined>(undefined)
   const debounceRef = React.useRef<NodeJS.Timeout | null>(null)
   const hasLoadedInitial = React.useRef(false)
+  // ⚠ LA DERNIÈRE DEMANDE GAGNE, PAS LA DERNIÈRE RÉPONSE. Taper « co » puis
+  // « coca » envoie deux recherches au serveur ; si la première revient après
+  // la seconde, elle remplaçait les bons résultats par ceux de « co ».
+  const derniereDemande = React.useRef(0)
 
   // Mettre à jour les options initiales quand elles changent
   React.useEffect(() => {
@@ -108,6 +137,7 @@ export function SearchableSelectAsync({
     derniereCle.current = resetKey
     hasLoadedInitial.current = false
     setOptions(initialOptions)
+    setTotal(undefined)
     setSearchQuery("")
   }, [resetKey, initialOptions])
 
@@ -116,13 +146,19 @@ export function SearchableSelectAsync({
     if (open && !hasLoadedInitial.current) {
       hasLoadedInitial.current = true
       setIsSearching(true)
-      onSearch("").then(results => {
+      const demande = ++derniereDemande.current
+      onSearch("").then(brut => {
+        if (demande !== derniereDemande.current) return
+        const { options: results, total: trouves } = lireResultat(brut)
+        setTotal(trouves)
         setOptions(prev => {
           const existingValues = new Set(prev.map(o => o.value))
           const newResults = results.filter(o => !existingValues.has(o.value))
           return newResults.length > 0 ? [...prev, ...newResults] : prev.length > 0 ? prev : results
         })
-      }).finally(() => setIsSearching(false))
+      }).finally(() => {
+        if (demande === derniereDemande.current) setIsSearching(false)
+      })
     }
   }, [open, onSearch])
 
@@ -137,8 +173,12 @@ export function SearchableSelectAsync({
 
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true)
+      const demande = ++derniereDemande.current
       try {
-        const results = await onSearch(query)
+        const brut = await onSearch(query)
+        if (demande !== derniereDemande.current) return
+        const { options: results, total: trouves } = lireResultat(brut)
+        setTotal(trouves)
         setOptions(prev => {
           // Garder l'option actuellement sélectionnée + les nouveaux résultats
           const selected = prev.find(o => o.value === value)
@@ -149,7 +189,7 @@ export function SearchableSelectAsync({
           return results
         })
       } finally {
-        setIsSearching(false)
+        if (demande === derniereDemande.current) setIsSearching(false)
       }
     }, debounceMs)
   }, [onSearch, debounceMs, value])
@@ -164,7 +204,10 @@ export function SearchableSelectAsync({
   }, [])
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    // ⚠ `modal` : dans une boîte de dialogue, la liste est rendue hors de la
+    // boîte (un portail), et sans son propre verrou de défilement la molette y
+    // était bloquée par celui de la boîte : une longue liste ne défilait pas.
+    <Popover open={open} onOpenChange={setOpen} modal>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -178,8 +221,9 @@ export function SearchableSelectAsync({
             className
           )}
         >
-          <span className="truncate">
-            {selectedOption ? selectedOption.label : placeholder}
+          <span className="flex min-w-0 items-center gap-2">
+            {selectedOption && <Pastille color={selectedOption.color} />}
+            <span className="truncate">{selectedOption ? selectedOption.label : placeholder}</span>
           </span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
@@ -221,10 +265,12 @@ export function SearchableSelectAsync({
                           value === option.value ? "opacity-100" : "opacity-0"
                         )}
                       />
-                      {option.label}
+                      <Pastille color={option.color} />
+                      <span className={cn(option.color && "ml-2")}>{option.label}</span>
                     </CommandItem>
                   ))}
                 </CommandGroup>
+                <PlusQueLaListe montres={options.length} total={total} className="px-3 py-2" />
               </>
             )}
           </CommandList>

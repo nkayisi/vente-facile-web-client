@@ -428,18 +428,20 @@ interface PaginatedResponse<T> {
 export async function getIncomeCategories(
   accessToken: string,
   organizationId: string,
-  filters?: { is_active?: string; search?: string }
+  filters?: { is_active?: string; search?: string; page_size?: number }
 ): Promise<ApiResponse<PaginatedResponse<IncomeCategory>>> {
   try {
     const params = new URLSearchParams();
     if (filters?.is_active) params.append("is_active", filters.is_active);
     if (filters?.search) params.append("search", filters.search);
+    if (filters?.page_size) params.append("page_size", String(filters.page_size));
 
     const response = await axios.get(
       `${API_BASE_URL}/income-categories/?${params.toString()}`,
       { headers: getHeaders(accessToken, organizationId) }
     );
-    revalidatePath("/dashboard/cashbook");
+    // Une LECTURE ne revalide rien : appelée à chaque frappe d'une recherche,
+    // `revalidatePath` faisait re-rendre la page entière à chaque caractère.
     return { success: true, data: response.data };
   } catch (error: unknown) {
     return {
@@ -521,18 +523,20 @@ export async function updateIncomeCategory(
 export async function getExpenseCategories(
   accessToken: string,
   organizationId: string,
-  filters?: { is_active?: string; search?: string }
+  filters?: { is_active?: string; search?: string; page_size?: number }
 ): Promise<ApiResponse<PaginatedResponse<ExpenseCategory>>> {
   try {
     const params = new URLSearchParams();
     if (filters?.is_active) params.append("is_active", filters.is_active);
     if (filters?.search) params.append("search", filters.search);
+    if (filters?.page_size) params.append("page_size", String(filters.page_size));
 
     const response = await axios.get(
       `${API_BASE_URL}/expense-categories/?${params.toString()}`,
       { headers: getHeaders(accessToken, organizationId) }
     );
-    revalidatePath("/dashboard/cashbook");
+    // Une LECTURE ne revalide rien : appelée à chaque frappe d'une recherche,
+    // `revalidatePath` faisait re-rendre la page entière à chaque caractère.
     return { success: true, data: response.data };
   } catch (error: unknown) {
     return {

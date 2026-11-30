@@ -135,6 +135,9 @@ export default function NewPurchaseOrderPage() {
         // première s'achète sans jamais se vendre, et le borner les rendrait
         // introuvables ici. C'est le défaut corrigé sur le mouvement de stock.
         is_active: true,
+        // ⚠ `full_catalog` : on ACHÈTE ce qu'on n'a pas encore. Sans lui, un
+        //   gérant ne trouvait que les articles déjà stockés dans ses dépôts.
+        full_catalog: true,
         page_size: 20,
       });
       return (r.data?.results ?? []).map((p) => ({

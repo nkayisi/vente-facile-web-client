@@ -35,10 +35,14 @@ import { getBranches } from "@/actions/organization.actions";
 import type { Branch } from "@/actions/organization.actions";
 import { getPaymentMethods } from "@/actions/sales.actions";
 import type { PaymentMethod } from "@/actions/sales.actions";
+import { getExpenseCategories, getIncomeCategories } from "@/actions/cashbook.actions";
+import type { ExpenseCategory, IncomeCategory } from "@/actions/cashbook.actions";
 
-import type { AsyncSelectOption } from "@/components/ui/searchable-select-async";
+import type { AsyncSearchResult, AsyncSelectOption } from "@/components/ui/searchable-select-async";
 
 export type SearchHandler = (query: string) => Promise<AsyncSelectOption[]>;
+/** Une recherche au serveur qui rend aussi son TOTAL, pour dire une liste partielle. */
+export type ServerSearchHandler = (query: string) => Promise<AsyncSearchResult>;
 
 const DEFAULT_PAGE_SIZE = 30;
 
@@ -49,14 +53,14 @@ const DEFAULT_PAGE_SIZE = 30;
 function createListSearchHandler<T, F extends { search?: string; page_size?: number }>(
   fetchFn: (token: string, orgId: string, filters?: F) => Promise<{
     success: boolean;
-    data?: { results: T[] } | T[];
+    data?: { results: T[]; count?: number } | T[];
   }>,
   formatLabel: (item: T) => string,
   accessToken: string,
   organizationId: string,
   extraFilters?: Partial<F>,
   pageSize: number = DEFAULT_PAGE_SIZE,
-): SearchHandler {
+): ServerSearchHandler {
   return async (query: string) => {
     const filters = {
       ...(extraFilters || {}),
@@ -70,10 +74,12 @@ function createListSearchHandler<T, F extends { search?: string; page_size?: num
     const items = Array.isArray(result.data)
       ? result.data
       : result.data.results || [];
-    return items.map((item) => ({
+    const options = items.map((item) => ({
       value: (item as { id: string }).id,
       label: formatLabel(item),
     }));
+    // Le total du SERVEUR : la liste dit quand elle n'affiche qu'une partie.
+    return Array.isArray(result.data) ? options : { options, total: result.data.count };
   };
 }
 
@@ -93,7 +99,7 @@ export function createCategorySearchHandler(
   accessToken: string,
   organizationId: string,
   extraFilters?: { parent?: string | null; exclude_descendants_of?: string },
-): SearchHandler {
+): ServerSearchHandler {
   return createListSearchHandler<Category, { search?: string; page_size?: number; is_active?: boolean; parent?: string | null; exclude_descendants_of?: string }>(
     getCategories as never,
     (cat) => cat.name,
@@ -106,7 +112,7 @@ export function createCategorySearchHandler(
 export function createBrandSearchHandler(
   accessToken: string,
   organizationId: string,
-): SearchHandler {
+): ServerSearchHandler {
   return createListSearchHandler<Brand, { search?: string; page_size?: number; is_active?: boolean }>(
     getBrands as never,
     (brand) => brand.name,
@@ -119,7 +125,7 @@ export function createBrandSearchHandler(
 export function createUnitSearchHandler(
   accessToken: string,
   organizationId: string,
-): SearchHandler {
+): ServerSearchHandler {
   return createListSearchHandler<Unit, { search?: string; page_size?: number }>(
     getUnits as never,
     (unit) => `${unit.name} (${unit.symbol})`,
@@ -131,7 +137,7 @@ export function createUnitSearchHandler(
 export function createCustomerSearchHandler(
   accessToken: string,
   organizationId: string,
-): SearchHandler {
+): ServerSearchHandler {
   return createListSearchHandler<Customer, { search?: string; page_size?: number; is_active?: boolean }>(
     getCustomers as never,
     (c) => (c.code ? `${c.name} (${c.code})` : c.name),
@@ -144,7 +150,7 @@ export function createCustomerSearchHandler(
 export function createSupplierSearchHandler(
   accessToken: string,
   organizationId: string,
-): SearchHandler {
+): ServerSearchHandler {
   return createListSearchHandler<Supplier, { search?: string; page_size?: number; is_active?: boolean }>(
     getSuppliers as never,
     (s) => (s.code ? `${s.name} (${s.code})` : s.name),
@@ -268,7 +274,7 @@ export function createMemberSearchHandler(
 export function createBranchSearchHandler(
   accessToken: string,
   organizationId: string,
-): SearchHandler {
+): ServerSearchHandler {
   return createListSearchHandler<Branch, { search?: string; page_size?: number; is_active?: boolean }>(
     getBranches as never,
     (b) => b.name,
@@ -281,7 +287,7 @@ export function createBranchSearchHandler(
 export function createPaymentMethodSearchHandler(
   accessToken: string,
   organizationId: string,
-): SearchHandler {
+): ServerSearchHandler {
   return createListSearchHandler<PaymentMethod, { search?: string; page_size?: number; is_active?: boolean }>(
     getPaymentMethods as never,
     (pm) => pm.name,
@@ -290,3 +296,23 @@ export function createPaymentMethodSearchHandler(
     { is_active: true },
   );
 }
+
+/**
+ * Les rubriques de caisse (entrées et dépenses), cherchées au serveur avec leur
+ * couleur. Une liste chargée d'un coup s'arrêtait aux 20 premières, sans le dire.
+ */
+function rubriqueDeCaisse(fetchFn: typeof getIncomeCategories | typeof getExpenseCategories) {
+  return (accessToken: string, organizationId: string): ServerSearchHandler =>
+    async (query: string) => {
+      const r = await fetchFn(accessToken, organizationId, { is_active: "true", search: query, page_size: DEFAULT_PAGE_SIZE });
+      if (!r.success || !r.data) return [];
+      const lignes = (r.data.results || []) as (IncomeCategory | ExpenseCategory)[];
+      return {
+        options: lignes.map((c) => ({ value: c.id, label: c.name, color: c.color || undefined })),
+        total: r.data.count,
+      };
+    };
+}
+
+export const createIncomeCategorySearchHandler = rubriqueDeCaisse(getIncomeCategories);
+export const createExpenseCategorySearchHandler = rubriqueDeCaisse(getExpenseCategories);

@@ -26,7 +26,7 @@
  * └──────────────────────────────────────────────────────────────────────────┘
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Pencil, Plus, Search, Tag } from "lucide-react";
@@ -44,6 +44,8 @@ import {
 } from "@/actions/cashbook.actions";
 import { useOrganization } from "@/components/auth/organization-checker";
 import { usePermissions } from "@/components/auth/permissions-provider";
+import { PlusQueLaListe } from "@/components/shared/plus-que-la-liste";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -81,6 +83,9 @@ interface Formulaire {
   budget_monthly: string;
 }
 
+/** Le plafond du serveur (`max_page_size`) : au-delà, la page demande de préciser. */
+const TAILLE_PAGE = 200;
+
 const COULEUR_DEFAUT: Record<Genre, string> = {
   income: "#10B981",
   expense: "#6B7280",
@@ -117,6 +122,15 @@ export default function CashbookCategoriesPage() {
   const [depenses, setDepenses] = useState<ExpenseCategory[]>([]);
   const [entrees, setEntrees] = useState<IncomeCategory[]>([]);
   const [recherche, setRecherche] = useState("");
+  // ┌────────────────────────────────────────────────────────────────────┐
+  // │ LA RECHERCHE SE FAIT AU SERVEUR, SUR TOUTES LES RUBRIQUES.          │
+  // │                                                                    │
+  // │ La page lisait la première page (20) de chaque famille puis filtrait│
+  // │ dans le navigateur : la vingt et unième rubrique n'apparaissait     │
+  // │ nulle part, donc ne se renommait ni ne se désactivait.             │
+  // └────────────────────────────────────────────────────────────────────┘
+  const rechercheServeur = useDebouncedValue(recherche.trim(), 350);
+  const [totaux, setTotaux] = useState<Record<Genre, number | null>>({ expense: null, income: null });
 
   /**
    * ⚠ DEUX ÉTATS DE CHARGEMENT, ET IL EN FAUT DEUX.
@@ -137,32 +151,29 @@ export default function CashbookCategoriesPage() {
     if (!jeton || !orgId) return;
     setIsFetching(true);
     try {
+      const filtres = { search: rechercheServeur || undefined, page_size: TAILLE_PAGE };
       const [d, e] = await Promise.all([
-        getExpenseCategories(jeton, orgId),
-        getIncomeCategories(jeton, orgId),
+        getExpenseCategories(jeton, orgId, filtres),
+        getIncomeCategories(jeton, orgId, filtres),
       ]);
       if (d.success && d.data) setDepenses(d.data.results ?? []);
       if (e.success && e.data) setEntrees(e.data.results ?? []);
+      setTotaux({
+        expense: d.success && d.data ? d.data.count : null,
+        income: e.success && e.data ? e.data.count : null,
+      });
     } finally {
       setIsLoading(false);
       setIsFetching(false);
     }
-  }, [jeton, orgId]);
+  }, [jeton, orgId, rechercheServeur]);
 
   useEffect(() => {
     void charger();
   }, [charger]);
 
-  const rubriques: Rubrique[] = useMemo(() => {
-    const source: Rubrique[] = genre === "expense" ? depenses : entrees;
-    const terme = recherche.trim().toLowerCase();
-    if (!terme) return source;
-    return source.filter(
-      (r) =>
-        r.name.toLowerCase().includes(terme) ||
-        (r.description ?? "").toLowerCase().includes(terme)
-    );
-  }, [genre, depenses, entrees, recherche]);
+  const rubriques: Rubrique[] = genre === "expense" ? depenses : entrees;
+  const totalDuGenre = totaux[genre] ?? rubriques.length;
 
   const ouvrir = (cible: Rubrique | null) => {
     setForm(
@@ -269,7 +280,7 @@ export default function CashbookCategoriesPage() {
             <CardHeader className="gap-4">
               <CardTitle className="flex items-center gap-2">
                 <Tag className="h-4 w-4" />
-                {`${rubriques.length} ${rubriques.length > 1 ? "rubriques" : "rubrique"}`}
+                {`${totalDuGenre} ${totalDuGenre > 1 ? "rubriques" : "rubrique"}`}
                 {isFetching ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
                 ) : null}
@@ -354,6 +365,9 @@ export default function CashbookCategoriesPage() {
                     ))}
                   </TableBody>
                 </Table>
+              )}
+              {!isLoading && (
+                <PlusQueLaListe montres={rubriques.length} total={totaux[genre]} className="mt-3" />
               )}
             </CardContent>
           </Card>

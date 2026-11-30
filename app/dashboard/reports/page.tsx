@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { SearchableSelectAsync, type AsyncSearchResult, type AsyncSelectOption } from "@/components/ui/searchable-select-async";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -223,7 +224,10 @@ export default function ReportsPage() {
   const [activeTab, setActiveTab] = useState("overview");
 
   // Rapport par utilisateur (admin/gérant)
-  const [members, setMembers] = useState<OrganizationMember[]>([]);
+  // Le sujet de « Par utilisateur » se cherche au serveur : la liste s'arrêtait
+  // aux 100 premiers membres. On garde l'option choisie pour afficher son nom.
+  const [membreChoisi, setMembreChoisi] = useState<AsyncSelectOption | null>(null);
+  const membresInitiaux = useMemo(() => (membreChoisi ? [membreChoisi] : []), [membreChoisi]);
   const [selectedUserId, setSelectedUserId] = useState<string>("");
   const [userActivityGroupBy, setUserActivityGroupBy] = useState<"day" | "hour">("day");
   const [userActivity, setUserActivity] = useState<UserActivityReport | null>(null);
@@ -418,18 +422,24 @@ export default function ReportsPage() {
     }
   }, [organization, activeTab, selectedReportDate, dailyReportMovementsPage, fetchDailyCashReport]);
 
-  // Charge la liste des membres pour le rapport par utilisateur
-  useEffect(() => {
-    async function loadMembers() {
-      if (!session?.accessToken || !organization?.id || activeTab !== "user-activity") return;
-      if (members.length > 0) return;
-      const result = await getMembers(session.accessToken, organization.id, { page_size: 100 });
-      if (result.success && result.data) {
-        setMembers(result.data.results || []);
-      }
-    }
-    loadMembers();
-  }, [session?.accessToken, organization?.id, activeTab, members.length]);
+  // Les membres du rapport par utilisateur, cherchés au serveur (nom, e-mail).
+  const jetonMembres = session?.accessToken;
+  const orgMembres = organization?.id;
+  const chercherMembre = useCallback(
+    async (q: string): Promise<AsyncSearchResult> => {
+      if (!jetonMembres || !orgMembres) return [];
+      const r = await getMembers(jetonMembres, orgMembres, { search: q || undefined, page_size: 30 });
+      if (!r.success || !r.data) return [];
+      return {
+        options: (r.data.results || []).map((m: OrganizationMember) => ({
+          value: m.user_id,
+          label: `${m.user_name} - ${m.role_display}`,
+        })),
+        total: r.data.count,
+      };
+    },
+    [jetonMembres, orgMembres]
+  );
 
   const fetchUserActivity = useCallback(async () => {
     // Aucun message d'erreur ici : l'appel est désormais déclenché par un
@@ -1943,18 +1953,17 @@ export default function ReportsPage() {
           <div className="flex flex-col sm:flex-row sm:items-end gap-4 mb-4">
             <div className="space-y-1">
               <Label className="text-xs text-gray-500">Utilisateur</Label>
-              <Select value={selectedUserId} onValueChange={setSelectedUserId}>
-                <SelectTrigger className="w-full sm:w-[240px]">
-                  <SelectValue placeholder="Choisir un utilisateur" />
-                </SelectTrigger>
-                <SelectContent>
-                  {members.map((m) => (
-                    <SelectItem key={m.user_id} value={m.user_id}>
-                      {m.user_name} - {m.role_display}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelectAsync
+                value={selectedUserId}
+                onValueChange={setSelectedUserId}
+                onSelectOption={setMembreChoisi}
+                onSearch={chercherMembre}
+                initialOptions={membresInitiaux}
+                placeholder="Choisir un utilisateur"
+                searchPlaceholder="Nom ou e-mail"
+                emptyMessage="Aucun membre ne correspond."
+                className="w-full sm:w-[240px]"
+              />
             </div>
             <div className="space-y-1">
               <Label className="text-xs text-gray-500">Granularité</Label>

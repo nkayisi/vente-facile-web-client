@@ -234,6 +234,8 @@ export interface ProductFilters {
   full_catalog?: boolean;
   /** Seulement les articles vendables (pas les consommables ni les matières). */
   is_sellable?: boolean;
+  /** Seulement les articles suivis en stock : un service ne s'approvisionne pas. */
+  track_inventory?: boolean;
   ordering?: string;
   page?: number;
   page_size?: number;
@@ -286,6 +288,7 @@ export async function getProducts(
     if (filters?.is_active !== undefined) params.append("is_active", String(filters.is_active));
     if (filters?.is_featured !== undefined) params.append("is_featured", String(filters.is_featured));
     if (filters?.in_stock !== undefined) params.append("in_stock", String(filters.in_stock));
+    if (filters?.track_inventory !== undefined) params.append("track_inventory", String(filters.track_inventory));
     if (filters?.full_catalog !== undefined)
       params.append("full_catalog", String(filters.full_catalog));
     if (filters?.is_sellable !== undefined)

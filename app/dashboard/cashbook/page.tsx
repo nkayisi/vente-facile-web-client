@@ -34,13 +34,11 @@ import {
   getCashMovements,
   createCashMovement,
   cancelCashMovement,
-  getIncomeCategories,
   createIncomeCategory,
   CashBalance,
   CashMovement,
   CurrencyBalance,
   CreateCashMovementData,
-  IncomeCategory,
   CashMovementFilters,
 } from "@/actions/cashbook.actions";
 import { DataPagination } from "@/components/shared/DataPagination";
@@ -48,6 +46,8 @@ import { StatStrip, StatStripItem } from "@/components/shared/StatStrip";
 import { MultiCurrencyTotal } from "@/components/shared/MultiCurrencyTotal";
 import { CurrencyAmountInput } from "@/components/shared/CurrencyAmountInput";
 import { PermissionGate } from "@/components/auth/permission-gate";
+import { SearchableSelectAsync, type AsyncSelectOption } from "@/components/ui/searchable-select-async";
+import { createIncomeCategorySearchHandler } from "@/lib/select-search-handlers";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -98,7 +98,16 @@ export default function CashbookPage() {
   // Data
   const [balance, setBalance] = useState<CashBalance | null>(null);
   const [movements, setMovements] = useState<CashMovement[]>([]);
-  const [incomeCategories, setIncomeCategories] = useState<IncomeCategory[]>([]);
+  // Le type d'une entrée se cherche au serveur : la liste s'arrêtait aux 20
+  // premiers, sans le dire. On garde l'option choisie pour afficher son nom.
+  const [typeChoisi, setTypeChoisi] = useState<AsyncSelectOption | null>(null);
+  const typesInitiaux = useMemo(() => (typeChoisi ? [typeChoisi] : []), [typeChoisi]);
+  const jetonTypes = session?.accessToken;
+  const orgTypes = organization?.id;
+  const chercherType = useMemo(
+    () => (jetonTypes && orgTypes ? createIncomeCategorySearchHandler(jetonTypes, orgTypes) : async () => []),
+    [jetonTypes, orgTypes]
+  );
   const [orgCurrencies, setOrgCurrencies] = useState<OrganizationCurrency[]>([]);
 
   // Formatage par devise : chaque montant est affiché avec le symbole et le
@@ -220,7 +229,6 @@ export default function CashbookPage() {
   useEffect(() => {
     if (organization && session?.accessToken) {
       fetchData();
-      loadIncomeCategories();
     }
     // `perimeterValue` en dépendance : sans lui, changer d'entrepôt ne
     // relance pas la lecture, et l'écran annonce un filtre qu'il n'a jamais
@@ -312,16 +320,6 @@ export default function CashbookPage() {
 
   const totalPages = Math.ceil(totalCount / pageSize);
 
-  async function loadIncomeCategories() {
-    if (!session?.accessToken || !organization) return;
-    const result = await getIncomeCategories(session.accessToken, organization.id, {
-      is_active: "true",
-    });
-    if (result.success && result.data) {
-      setIncomeCategories(result.data.results);
-    }
-  }
-
   function openCreateDialog() {
     setCreateForm({
       direction: "in",
@@ -334,6 +332,7 @@ export default function CashbookPage() {
     });
     setShowNewTypeInput(false);
     setNewTypeName("");
+    setTypeChoisi(null);
     setShowCreateDialog(true);
   }
 
@@ -355,7 +354,7 @@ export default function CashbookPage() {
       toast.success("Type créé");
       setNewTypeName("");
       setShowNewTypeInput(false);
-      await loadIncomeCategories();
+      setTypeChoisi({ value: result.data.id, label: result.data.name, color: result.data.color || undefined });
       setCreateForm({ ...createForm, income_category: result.data.id });
     } else {
       toast.error(result.error || "Erreur lors de la création du type");
@@ -758,33 +757,24 @@ export default function CashbookPage() {
                 </div>
               ) : (
                 <div className="flex gap-2">
-                  <Select
-                    value={createForm.income_category || ""}
-                    onValueChange={(value) =>
-                      setCreateForm({
-                        ...createForm,
-                        income_category: value,
-                        movement_type: "other_in"
-                      })
-                    }
-                  >
-                    <SelectTrigger className="flex-1">
-                      <SelectValue placeholder="Sélectionner un type" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {incomeCategories.map((type) => (
-                        <SelectItem key={type.id} value={type.id}>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <div
-                              className="w-3 h-3 rounded-full"
-                              style={{ backgroundColor: type.color }}
-                            />
-                            {type.name}
-                          </div>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="min-w-0 flex-1">
+                    <SearchableSelectAsync
+                      value={createForm.income_category || ""}
+                      onValueChange={(value) =>
+                        setCreateForm({
+                          ...createForm,
+                          income_category: value,
+                          movement_type: "other_in"
+                        })
+                      }
+                      onSelectOption={setTypeChoisi}
+                      onSearch={chercherType}
+                      initialOptions={typesInitiaux}
+                      placeholder="Sélectionner un type"
+                      searchPlaceholder="Rechercher un type"
+                      emptyMessage="Aucun type ne correspond."
+                    />
+                  </div>
                   <Button
                     type="button"
                     size="icon"

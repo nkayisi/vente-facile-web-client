@@ -52,6 +52,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { PermissionGate } from "@/components/auth/permission-gate";
 import { ChannelPriceBlock } from "@/components/products/channel-price-block";
 import { BulkSupplyScopeDialog } from "@/components/stock/BulkSupplyScopeDialog";
+import { CreateProductSuggestion } from "@/components/products/create-product-suggestion";
+import { SearchableSelectAsync } from "@/components/ui/searchable-select-async";
+import { createProductSearchHandler } from "@/lib/product-search";
 import { StatStrip, StatStripItem } from "@/components/shared/StatStrip";
 import { useOrganization } from "@/components/auth/organization-checker";
 import { useCurrency } from "@/components/providers/currency-provider";
@@ -259,6 +262,75 @@ export default function BulkSupplyPage() {
     // `brut` est dérivé de `cle` : la clé suffit, et elle est primitive.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jeton, orgId, cle, aucunParametre]);
+
+  /**
+   * ┌────────────────────────────────────────────────────────────────────────┐
+   * │ CHERCHER UN ARTICLE, C'EST INTERROGER LE SERVEUR, PAS LA FEUILLE.      │
+   * │                                                                        │
+   * │ La feuille s'arrête à 300 lignes, et resserrer le périmètre la remet   │
+   * │ à plat (toutes les quantités saisies sont perdues). On cherche donc    │
+   * │ dans TOUT le catalogue : un article déjà sur la feuille y est montré,  │
+   * │ un autre y est AJOUTÉ par sa propre ligne, lue au serveur, sans        │
+   * │ toucher à ce qui est déjà saisi.                                       │
+   * └────────────────────────────────────────────────────────────────────────┘
+   *
+   * ⚠ `full_catalog` : on approvisionne ce qu'on n'a pas encore (un gérant ne
+   *   voyait que les articles déjà stockés chez lui). ⚠ `track_inventory` : un
+   *   service n'a pas de stock, et la feuille le refuse.
+   */
+  const chercheArticle = useMemo(
+    () =>
+      jeton
+        ? createProductSearchHandler(jeton, orgId, {
+            extraFilters: { full_catalog: true, track_inventory: true },
+          })
+        : async () => [],
+    [jeton, orgId]
+  );
+  const [surlignee, setSurlignee] = useState<string | null>(null);
+  const [ajoute, setAjoute] = useState(false);
+
+  /** Amener une ligne sous les yeux, l'ouvrir, et donner le focus à sa première saisie. */
+  const montrer = useCallback((produit: string) => {
+    setSurlignee(produit);
+    setOuvertes((o) => ({ ...o, [produit]: true }));
+    // Deux images : la ligne ajoutée doit être rendue avant qu'on la cherche.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const el = document.getElementById(`ligne-${produit}`);
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+        el?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+      })
+    );
+  }, []);
+
+  const trouverOuAjouter = useCallback(
+    async (produit: string, nom: string) => {
+      if (!jeton || !lignes) return;
+      if (lignes.some((l) => l.product === produit)) {
+        montrer(produit);
+        return;
+      }
+      const entrepot = new URLSearchParams(cle).get("warehouse") ?? "";
+      setAjoute(true);
+      // `finally` : un appel qui lève ne doit pas laisser le champ grisé pour toujours.
+      const r = await getSupplySheet(jeton, orgId, {
+        warehouse: entrepot,
+        scope: "product",
+        products: [produit],
+      }).finally(() => setAjoute(false));
+      const ligne = r.success ? r.data?.lines[0] : undefined;
+      if (!ligne) {
+        toast.error(r.message || `« ${nom} » ne peut pas être approvisionné dans cet entrepôt.`);
+        return;
+      }
+      setLignes((ls) => (ls && !ls.some((l) => l.product === produit) ? [ligne, ...ls] : ls));
+      setSaisies((ss) => ({ ...ss, [produit]: ss[produit] ?? saisieInitiale(ligne) }));
+      toast.success(`« ${ligne.name} » ajouté en tête de la feuille.`);
+      montrer(produit);
+    },
+    [jeton, orgId, lignes, cle, montrer]
+  );
 
   const majSaisie = useCallback((produit: string, patch: Partial<Saisie>) => {
     setSaisies((s) => ({ ...s, [produit]: { ...SAISIE_VIDE, ...s[produit], ...patch } }));
@@ -491,7 +563,8 @@ export default function BulkSupplyPage() {
             {tronquee ? (
               <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
                 Le périmètre dépasse {limite} articles : seuls les {limite} premiers
-                sont affichés. Resserrez-le par catégorie ou par nom, sinon la
+                sont affichés. Cherchez un article au-dessus de la feuille pour le
+                trouver ou l&apos;ajouter, ou resserrez le périmètre : sinon la
                 livraison serait saisie à moitié sans que rien ne le dise.
               </div>
             ) : null}
@@ -515,10 +588,26 @@ export default function BulkSupplyPage() {
             </StatStrip>
 
             <Card>
-              <CardHeader>
+              <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
                 <CardTitle className="text-base">
                   Feuille d&apos;approvisionnement
                 </CardTitle>
+                <div className="flex w-full items-center gap-2 sm:w-80">
+                  <SearchableSelectAsync
+                    value={null}
+                    onValueChange={() => {}}
+                    onSelectOption={(o) => void trouverOuAjouter(o.value, o.label)}
+                    onSearch={chercheArticle}
+                    placeholder="Chercher ou ajouter un article"
+                    searchPlaceholder="Nom, code ou code-barres"
+                    emptyMessage="Aucun article suivi en stock ne correspond."
+                    emptyAction={(terme) => (
+                      <CreateProductSuggestion terme={terme} origine="appro" />
+                    )}
+                    disabled={ajoute}
+                  />
+                  {ajoute ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-label="Ajout en cours" /> : null}
+                </div>
               </CardHeader>
               <CardContent className="space-y-3 p-0 sm:p-6 sm:pt-0">
                 {lignes.length === 0 ? (
@@ -531,6 +620,7 @@ export default function BulkSupplyPage() {
                     <LigneFeuille
                       key={ligne.product}
                       ligne={ligne}
+                      surlignee={surlignee === ligne.product}
                       saisie={saisies[ligne.product] ?? SAISIE_VIDE}
                       erreur={erreursLigne[ligne.product]}
                       ouverte={!!ouvertes[ligne.product]}
@@ -633,6 +723,7 @@ function phraseDuRefus(detail: unknown): string {
  */
 function LigneFeuille({
   ligne,
+  surlignee = false,
   saisie,
   erreur,
   ouverte,
@@ -641,6 +732,8 @@ function LigneFeuille({
   onChange,
 }: {
   ligne: SupplySheetLine;
+  /** La ligne qu'une recherche vient de trouver ou d'ajouter. */
+  surlignee?: boolean;
   saisie: Saisie;
   erreur?: string;
   ouverte: boolean;
@@ -717,9 +810,10 @@ function LigneFeuille({
 
   return (
     <div
-      className={`space-y-3 border-b p-4 last:border-b-0 sm:rounded-lg sm:border ${
+      id={`ligne-${ligne.product}`}
+      className={`scroll-mt-24 space-y-3 border-b p-4 transition-shadow last:border-b-0 sm:rounded-lg sm:border ${
         erreur ? "border-destructive bg-destructive/5" : ""
-      } ${total > 0 ? "bg-muted/30" : ""}`}
+      } ${total > 0 ? "bg-muted/30" : ""} ${surlignee ? "ring-2 ring-primary/60" : ""}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2">

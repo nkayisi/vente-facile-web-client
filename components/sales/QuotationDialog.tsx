@@ -24,7 +24,7 @@
  * └──────────────────────────────────────────────────────────────────────────┘
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -40,15 +40,15 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { SearchableSelect } from "@/components/ui/searchable-select";
 import { SearchableSelectAsync } from "@/components/ui/searchable-select-async";
+import { SearchableSelectAsyncWithEmpty } from "@/components/ui/searchable-select-async-empty";
+import { createCustomerSearchHandler } from "@/lib/select-search-handlers";
 import { CreateProductSuggestion } from "@/components/products/create-product-suggestion";
 import { createProductSearchHandler } from "@/lib/product-search";
 import { useCurrency } from "@/components/providers/currency-provider";
 import { createMoneyHelpers } from "@/lib/currency";
 import { createQuotation } from "@/actions/sales.actions";
 import type { Product } from "@/actions/products.actions";
-import { getCustomers, type Customer } from "@/actions/contacts.actions";
 import {
   Select,
   SelectContent,
@@ -99,7 +99,6 @@ export function QuotationDialog({
   const money = useMemo(() => createMoneyHelpers([], currency), [currency]);
 
   const [produits, setProduits] = useState<Product[]>([]);
-  const [clients, setClients] = useState<Customer[]>([]);
   const [client, setClient] = useState<string>("");
   const [validite, setValidite] = useState<string>(dansNJours(30));
   const [notes, setNotes] = useState("");
@@ -140,19 +139,12 @@ export function QuotationDialog({
     [accessToken, organizationId]
   );
 
-  useEffect(() => {
-    if (!open) return;
-    let abandonne = false;
-    void getCustomers(accessToken, organizationId, { page_size: 200 }).then((c) => {
-      // `getCustomers` rend une réponse PAGINÉE, contrairement à ce que son type
-      // laisse croire au premier regard : sans `.results`, c'est l'enveloppe
-      // entière qui atterrit dans l'état, et la liste sort vide sans une erreur.
-      if (!abandonne) setClients(c.success && c.data ? c.data.results : []);
-    });
-    return () => {
-      abandonne = true;
-    };
-  }, [open, accessToken, organizationId]);
+  // Le client se cherche au serveur lui aussi : la boîte en chargeait 200, et
+  // le deux-cent-unième était introuvable, sans un mot.
+  const chercherClient = useMemo(
+    () => createCustomerSearchHandler(accessToken, organizationId),
+    [accessToken, organizationId]
+  );
 
   const ajouter = (productId: string) => {
     const produit = produits.find((p) => p.id === productId);
@@ -236,14 +228,14 @@ export function QuotationDialog({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <Label>Client</Label>
-              <SearchableSelect
-                options={[
-                  { value: "", label: "Client anonyme" },
-                  ...clients.map((c) => ({ value: c.id, label: c.name })),
-                ]}
-                value={client}
-                onValueChange={setClient}
+              <SearchableSelectAsyncWithEmpty
+                value={client || null}
+                onValueChange={(v) => setClient(v ?? "")}
+                onSearch={chercherClient}
+                emptyLabel="Client anonyme"
                 placeholder="Client anonyme"
+                searchPlaceholder="Nom, téléphone ou code"
+                noResultsMessage="Aucun client ne correspond."
               />
             </div>
             <div className="space-y-1">

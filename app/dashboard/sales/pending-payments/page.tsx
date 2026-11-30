@@ -48,6 +48,9 @@ import { useReceiptChrome } from "@/hooks/use-receipt-chrome";
 import { useReceiptPrinter } from "@/hooks/use-receipt-printer";
 import {
   getSales,
+  getSalesSummary,
+  type SalesSummary,
+  type SaleStatus,
   addPaymentToSale,
   getPaymentMethods,
   Sale,
@@ -66,6 +69,7 @@ import { Star } from "lucide-react";
 import { useOrganization } from "@/components/auth/organization-checker";
 import { PerimeterFilters, type PerimeterValue } from "@/components/filters/perimeter-filters";
 import { usePerimeter } from "@/hooks/use-perimeter";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 
 /**
  * Arrondi d'une saisie de cagnotte au centième, par défaut.
@@ -76,6 +80,9 @@ import { usePerimeter } from "@/hooks/use-perimeter";
 function arrondiCagnotte(value: number): number {
   return Math.floor(value * 100) / 100;
 }
+
+/** Les deux statuts d'une vente encore due : une seule liste, une seule pagination. */
+const STATUTS_EN_ATTENTE: SaleStatus[] = ["partially_paid", "pending"];
 
 export default function PendingPaymentsPage() {
   const { data: session } = useSession();
@@ -90,6 +97,21 @@ export default function PendingPaymentsPage() {
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 20;
+
+  // ┌────────────────────────────────────────────────────────────────────┐
+  // │ LA LISTE, LA RECHERCHE ET LES RELEVÉS VIENNENT DU SERVEUR.          │
+  // │                                                                    │
+  // │ La page chargeait 200 ventes par statut puis cherchait et sommait  │
+  // │ dans le navigateur : au-delà, une facture due était introuvable et │
+  // │ « Total à recevoir » était faux, sans un mot. Et le rechargement   │
+  // │ après un règlement oubliait le périmètre : la liste revenait sur   │
+  // │ tout ce que le rôle voit, sous un filtre d'entrepôt encore affiché.│
+  // └────────────────────────────────────────────────────────────────────┘
+  const recherche = useDebouncedValue(searchQuery.trim(), 350);
+  const [nbVentes, setNbVentes] = useState(0);
+  const [resume, setResume] = useState<SalesSummary | null>(null);
+  const [listeEnCours, setListeEnCours] = useState(false);
+  const [versionListe, setVersionListe] = useState(0);
 
   // Payment dialog
   const [showPaymentDialog, setShowPaymentDialog] = useState(false);
@@ -170,84 +192,77 @@ export default function PendingPaymentsPage() {
     user: null,
   });
 
+  // Les moyens de paiement et les devises : une fois.
   useEffect(() => {
-    const fetchData = async () => {
-      if (!session?.accessToken) return;
-
+    const charger = async () => {
+      if (!session?.accessToken || !organization) return;
       try {
-        // L'organisation vient du contexte d'`OrganizationChecker`,
-        // qui ne rend ses enfants qu'une fois celle-ci chargée. La
-        // redemander ici plaçait un `GET /organizations/` en tête
-        // d'attente, avant la première requête utile de la page.
-        if (organization) {
-          const org = organization;
-
-          // Récupérer les ventes partiellement payées ET en attente.
-          // Chaque fetch est indépendant : si l'un échoue, on prévient
-          // explicitement l'utilisateur et on affiche l'autre - pas de
-          // données incomplètes en silence.
-          // Le périmètre EFFECTIF, partagé par les deux appels : deux portées
-          // différentes donneraient deux moitiés de liste qui ne se recouvrent pas.
-          const portee = perimetre.effective({
-            warehouse: perimeterValue.warehouse ?? undefined,
-            user: perimeterValue.user ?? undefined,
-          });
-
-          const [partiallyPaidResult, pendingResult, methodsResult, currenciesResult] = await Promise.all([
-            // `page_size` explicite : sans lui seules 20 factures par statut
-            // remontaient, et les totaux « Total à recevoir » / « Déjà payé »
-            // étaient faux au-delà, sans rien qui le signale.
-            getSales(session.accessToken, org.id, {
-              status: "partially_paid",
-              page_size: 200,
-              ...portee,
-            }),
-            getSales(session.accessToken, org.id, {
-              status: "pending",
-              page_size: 200,
-              ...portee,
-            }),
-            getPaymentMethods(session.accessToken, org.id, { is_active: true }),
-            getOrganizationCurrencies(session.accessToken, org.id),
-          ]);
-
-          if (!partiallyPaidResult.success) {
-            toast.warning(
-              "Ventes partiellement payées non chargées - la liste est incomplète."
-            );
-          }
-          if (!pendingResult.success) {
-            toast.warning(
-              "Ventes en attente non chargées - la liste est incomplète."
-            );
-          }
-
-          const merged = [
-            ...(Array.isArray(partiallyPaidResult.data) ? partiallyPaidResult.data : (partiallyPaidResult.data as any)?.results || []),
-            ...(Array.isArray(pendingResult.data) ? pendingResult.data : (pendingResult.data as any)?.results || []),
-          ];
-          setPendingSales(merged);
-          if (methodsResult.success && methodsResult.data) {
-            setPaymentMethods(Array.isArray(methodsResult.data) ? methodsResult.data : (methodsResult.data as any).results || []);
-          }
-          if (currenciesResult.success && currenciesResult.data) {
-            setOrgCurrencies(currenciesResult.data);
-            const primary = currenciesResult.data.find((c: OrganizationCurrency) => c.is_primary);
-            if (primary) setPaymentCurrency(primary.currency_code);
-          }
+        const [methodsResult, currenciesResult] = await Promise.all([
+          getPaymentMethods(session.accessToken, organization.id, { is_active: true }),
+          getOrganizationCurrencies(session.accessToken, organization.id),
+        ]);
+        if (methodsResult.success && methodsResult.data) {
+          setPaymentMethods(Array.isArray(methodsResult.data) ? methodsResult.data : (methodsResult.data as any).results || []);
+        }
+        if (currenciesResult.success && currenciesResult.data) {
+          setOrgCurrencies(currenciesResult.data);
+          const primary = currenciesResult.data.find((c: OrganizationCurrency) => c.is_primary);
+          if (primary) setPaymentCurrency(primary.currency_code);
         }
       } catch (error) {
         console.error("Error fetching data:", error);
         toast.error("Erreur lors du chargement des données");
-      } finally {
-        setIsLoading(false);
       }
     };
+    void charger();
+  }, [session?.accessToken, organization]);
 
-    fetchData();
+  // La page affichée ET les relevés de TOUTE la liste filtrée : mêmes filtres
+  // (statuts, recherche, périmètre), donc les chiffres ne portent jamais sur un
+  // autre ensemble que la liste.
+  useEffect(() => {
+    let annule = false;
+    const charger = async () => {
+      if (!session?.accessToken || !organization) return;
+      try {
+        setListeEnCours(true);
+        // Le périmètre EFFECTIF, partagé par la liste et le résumé.
+        const portee = perimetre.effective({
+          warehouse: perimeterValue.warehouse ?? undefined,
+          user: perimeterValue.user ?? undefined,
+        });
+        const filtres = { status_in: STATUTS_EN_ATTENTE, search: recherche || undefined, ...portee };
+        const [liste, synthese] = await Promise.all([
+          getSales(session.accessToken, organization.id, { ...filtres, page: currentPage, page_size: pageSize }),
+          getSalesSummary(session.accessToken, organization.id, filtres),
+        ]);
+        // Une réponse d'avant le dernier changement ne remplace pas la suivante.
+        if (annule) return;
+        if (liste.success && liste.data) {
+          setPendingSales(liste.data.results);
+          setNbVentes(liste.data.count);
+        } else {
+          toast.warning("La liste des ventes en attente n'a pas pu être lue.");
+        }
+        setResume(synthese.success && synthese.data ? synthese.data : null);
+      } catch (error) {
+        if (annule) return;
+        console.error("Error fetching data:", error);
+        toast.error("Erreur lors du chargement des données");
+      } finally {
+        if (!annule) {
+          setListeEnCours(false);
+          setIsLoading(false);
+        }
+      }
+    };
+    void charger();
+    return () => {
+      annule = true;
+    };
     // `perimeterValue` en dépendance : sans lui, changer d'entrepôt ne relance
     // pas la lecture, et l'écran annonce un filtre qu'il n'a jamais appliqué.
-  }, [session?.accessToken, organization?.id, perimetre, perimeterValue]);
+  }, [session?.accessToken, organization, perimetre, perimeterValue, recherche, currentPage, versionListe]);
 
 
   const openPaymentDialog = (sale: Sale) => {
@@ -393,17 +408,8 @@ export default function PendingPaymentsPage() {
 
         setShowPaymentDialog(false);
 
-        // Refresh the list
-        const [partiallyPaidResult, pendingResult] = await Promise.all([
-          getSales(session.accessToken, organization.id, { status: "partially_paid", page_size: 200 }),
-          getSales(session.accessToken, organization.id, { status: "pending", page_size: 200 }),
-        ]);
-
-        const allSales = [
-          ...(Array.isArray(partiallyPaidResult.data) ? partiallyPaidResult.data : (partiallyPaidResult.data as any)?.results || []),
-          ...(Array.isArray(pendingResult.data) ? pendingResult.data : (pendingResult.data as any)?.results || [])
-        ];
-        setPendingSales(allSales);
+        // Relire la liste ET les relevés, dans le même périmètre.
+        setVersionListe((v) => v + 1);
       } else {
         job.abort();
         toast.error(result.message || "Erreur lors de l'ajout du paiement");
@@ -417,15 +423,8 @@ export default function PendingPaymentsPage() {
     }
   };
 
-  const filteredSales = pendingSales.filter(
-    (sale) =>
-      sale.reference.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (sale.customer_name && sale.customer_name.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
-
-  // Pagination
-  const totalPages = Math.ceil(filteredSales.length / pageSize);
-  const paginatedSales = filteredSales.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  // Pagination : le COMPTE vient du serveur, la page aussi.
+  const totalPages = Math.ceil(nbVentes / pageSize);
 
   // Reset page quand un filtre change - le PÉRIMÈTRE en est un.
   // Sans lui, changer d'entrepôt depuis la page 3 rendait « Aucun résultat »
@@ -463,11 +462,14 @@ export default function PendingPaymentsPage() {
           <div className="relative flex-1 sm:w-64">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
             <Input
-              placeholder="Rechercher..."
+              placeholder="Référence ou client"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9"
             />
+            {listeEnCours && (
+              <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-gray-400" aria-hidden />
+            )}
           </div>
           <PerimeterFilters value={perimeterValue} onChange={setPerimeterValue} />
         </div>
@@ -482,7 +484,7 @@ export default function PendingPaymentsPage() {
                 <AlertCircle className="h-5 w-5 text-orange-600" />
               </div>
               <div className="min-w-0 flex-1">
-                <StatValue value={String(filteredSales.length)} />
+                <StatValue value={String(resume?.count ?? nbVentes)} />
                 <p className="text-xs text-gray-500">Total ventes</p>
               </div>
             </div>
@@ -496,7 +498,7 @@ export default function PendingPaymentsPage() {
                 <Clock className="h-5 w-5 text-yellow-600" />
               </div>
               <div className="min-w-0 flex-1">
-                <StatValue value={String(filteredSales.filter(s => s.status === 'pending').length)} />
+                <StatValue value={String(resume?.by_status.pending ?? 0)} />
                 <p className="text-xs text-gray-500">En attente</p>
               </div>
             </div>
@@ -511,7 +513,7 @@ export default function PendingPaymentsPage() {
               </div>
               <div className="min-w-0 flex-1">
                 <MultiCurrencyTotal
-                  rows={filteredSales.map(s => ({ amount: s.amount_due, currency: s.currency }))}
+                  rows={(resume?.by_currency ?? []).map(l => ({ amount: l.amount_due, currency: l.currency }))}
                   money={money}
                 />
                 <p className="text-xs text-gray-500">Total à recevoir</p>
@@ -528,7 +530,7 @@ export default function PendingPaymentsPage() {
               </div>
               <div className="min-w-0 flex-1">
                 <MultiCurrencyTotal
-                  rows={filteredSales.map(s => ({ amount: s.amount_paid, currency: s.currency }))}
+                  rows={(resume?.by_currency ?? []).map(l => ({ amount: l.amount_paid, currency: l.currency }))}
                   money={money}
                 />
                 <p className="text-xs text-gray-500">Déjà payé</p>
@@ -544,19 +546,31 @@ export default function PendingPaymentsPage() {
           <CardTitle>Ventes en attente de paiement</CardTitle>
         </CardHeader>
         <CardContent>
-          {filteredSales.length === 0 ? (
-            <div className="text-center py-12">
-              <CheckCircle className="h-12 w-12 text-gray-300 mx-auto mb-4" />
-              <h3 className="text-lg font-medium text-gray-900 mb-2">
-                Aucune vente en attente
-              </h3>
-              <p className="text-sm text-gray-500">
-                Toutes les ventes sont entièrement payées
-              </p>
-            </div>
+          {pendingSales.length === 0 ? (
+            recherche ? (
+              <div className="text-center py-12">
+                <Search className="h-12 w-12 text-gray-300 mx-auto mb-4" />
+                <h3 className="text-lg font-medium text-gray-900 mb-2">
+                  Aucune vente ne correspond
+                </h3>
+                <p className="text-sm text-gray-500">
+                  Aucune vente en attente ne porte « {recherche} » dans sa référence ou le nom de son client.
+                </p>
+              </div>
+            ) : (
+              <div className="text-center py-12">
+                <CheckCircle className="h-12 w-12 text-gray-300 mx-auto mb-4" />
+                <h3 className="text-lg font-medium text-gray-900 mb-2">
+                  Aucune vente en attente
+                </h3>
+                <p className="text-sm text-gray-500">
+                  Toutes les ventes sont entièrement payées
+                </p>
+              </div>
+            )
           ) : (
             <div className="space-y-3">
-              {paginatedSales.map((sale) => (
+              {pendingSales.map((sale) => (
                 <div
                   key={sale.id}
                   // ⚠ `flex` seul poussait le bouton « Payer » HORS de l'écran à

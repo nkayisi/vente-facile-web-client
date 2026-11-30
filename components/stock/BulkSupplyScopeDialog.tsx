@@ -41,7 +41,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { SearchableSelectAsync } from "@/components/ui/searchable-select-async";
+import { SearchableSelectAsync, type AsyncSearchResult } from "@/components/ui/searchable-select-async";
 import { CreateProductSuggestion } from "@/components/products/create-product-suggestion";
 import {
   createCategorySearchHandler,
@@ -119,7 +119,14 @@ export function BulkSupplyScopeDialog({
   const chercheArticle = useMemo(
     () =>
       accessToken
-        ? createProductSearchHandler(accessToken, organizationId)
+        ? createProductSearchHandler(accessToken, organizationId, {
+            // ⚠ `full_catalog` : on APPROVISIONNE ce qu'on n'a pas. Sans lui, un
+            //   gérant ne trouvait que les articles déjà stockés chez lui, donc
+            //   jamais une référence neuve. ⚠ `track_inventory` : la feuille
+            //   écarte les services, et un service choisi ici en disparaissait
+            //   sans un mot.
+            extraFilters: { full_catalog: true, track_inventory: true },
+          })
         : async () => [],
     [accessToken, organizationId]
   );
@@ -292,7 +299,7 @@ function ChoixMultiple({
   label: string;
   valeurs: OptionPerimetre[];
   onChange: (v: OptionPerimetre[]) => void;
-  onSearch: (q: string) => Promise<OptionPerimetre[]>;
+  onSearch: (q: string) => Promise<AsyncSearchResult>;
   placeholder: string;
   /** Une recherche vide : proposer de créer l'article (les articles seuls). */
   emptyAction?: (terme: string) => React.ReactNode;

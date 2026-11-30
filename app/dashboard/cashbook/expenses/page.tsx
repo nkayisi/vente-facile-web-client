@@ -2,6 +2,9 @@
 
 import { messageDeRefus } from "@/lib/perimeter-refusal";
 import { useEffect, useMemo, useState } from "react";
+import { SearchableSelectAsync, type AsyncSelectOption } from "@/components/ui/searchable-select-async";
+import { SearchableSelectAsyncWithEmpty } from "@/components/ui/searchable-select-async-empty";
+import { createExpenseCategorySearchHandler } from "@/lib/select-search-handlers";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import {
@@ -38,10 +41,8 @@ import {
   approveExpense,
   rejectExpense,
   cancelExpense,
-  getExpenseCategories,
   getExpenseStats,
   Expense,
-  ExpenseCategory,
   ExpenseStats,
   CreateExpenseData,
 } from "@/actions/cashbook.actions";
@@ -136,7 +137,18 @@ export default function ExpensesPage() {
 
   // Data
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [categories, setCategories] = useState<ExpenseCategory[]>([]);
+  // Les catégories se cherchent au serveur : la liste s'arrêtait aux 20
+  // premières, au filtre comme au formulaire, sans le dire. On garde l'option
+  // choisie pour afficher son nom.
+  const [categorieFiltre, setCategorieFiltre] = useState<AsyncSelectOption | null>(null);
+  const [categorieSaisie, setCategorieSaisie] = useState<AsyncSelectOption | null>(null);
+  const categoriesInitiales = useMemo(() => (categorieSaisie ? [categorieSaisie] : []), [categorieSaisie]);
+  const jetonCategories = session?.accessToken;
+  const orgCategories = organization?.id;
+  const chercherCategorie = useMemo(
+    () => (jetonCategories && orgCategories ? createExpenseCategorySearchHandler(jetonCategories, orgCategories) : async () => []),
+    [jetonCategories, orgCategories]
+  );
   const [orgCurrencies, setOrgCurrencies] = useState<OrganizationCurrency[]>([]);
   const [stats, setStats] = useState<ExpenseStats | null>(null);
 
@@ -319,7 +331,7 @@ export default function ExpensesPage() {
     if (!session?.accessToken || !organization) return;
     setIsLoading(true);
     try {
-      const [expensesRes, categoriesRes, statsRes] = await Promise.all([
+      const [expensesRes, statsRes] = await Promise.all([
         getExpenses(session.accessToken, organization.id, {
           status: statusFilter !== "all" ? statusFilter : undefined,
           ...perimetre.effective({
@@ -334,7 +346,6 @@ export default function ExpensesPage() {
           page: currentPage,
           page_size: pageSize,
         }),
-        getExpenseCategories(session.accessToken, organization.id),
         getExpenseStats(session.accessToken, organization.id, {
           date_from: dateFrom || undefined,
           date_to: dateTo || undefined,
@@ -348,9 +359,6 @@ export default function ExpensesPage() {
         setTotalCount(expensesRes.data.count);
         setHasNext(expensesRes.data.next !== null);
         setHasPrevious(expensesRes.data.previous !== null);
-      }
-      if (categoriesRes.success && categoriesRes.data) {
-        setCategories(categoriesRes.data.results);
       }
       if (statsRes.success && statsRes.data) {
         setStats(statsRes.data);
@@ -403,6 +411,7 @@ export default function ExpensesPage() {
           toast.success("Dépense créée avec succès");
         }
         setShowCreateDialog(false);
+        setCategorieSaisie(null);
         setCreateForm({
           category: "",
           description: "",
@@ -659,19 +668,20 @@ export default function ExpensesPage() {
             <SelectItem value="cancelled">Annulée</SelectItem>
           </SelectContent>
         </Select>
-        <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger className="w-full sm:w-[180px]">
-            <SelectValue placeholder="Catégorie" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Toutes catégories</SelectItem>
-            {categories.map((cat) => (
-              <SelectItem key={cat.id} value={cat.id}>
-                {cat.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SearchableSelectAsyncWithEmpty
+          value={categoryFilter === "all" ? null : categoryFilter}
+          onValueChange={(v, libelle) => {
+            setCategoryFilter(v ?? "all");
+            setCategorieFiltre(v ? { value: v, label: libelle ?? "" } : null);
+          }}
+          onSearch={chercherCategorie}
+          initialOption={categorieFiltre}
+          emptyLabel="Toutes catégories"
+          placeholder="Catégorie"
+          searchPlaceholder="Rechercher une catégorie"
+          noResultsMessage="Aucune catégorie ne correspond."
+          className="w-full sm:w-[180px]"
+        />
         {orgCurrencies.length > 1 && (
           <Select value={currencyFilter} onValueChange={setCurrencyFilter}>
             <SelectTrigger className="w-full sm:w-[140px]">
@@ -873,29 +883,18 @@ export default function ExpensesPage() {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Catégorie *</Label>
-                <Select
+                <SearchableSelectAsync
                   value={createForm.category}
                   onValueChange={(value) =>
                     setCreateForm({ ...createForm, category: value })
                   }
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Sélectionner..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {categories.map((cat) => (
-                      <SelectItem key={cat.id} value={cat.id}>
-                        <div className="flex items-center gap-2">
-                          <div
-                            className="w-2.5 h-2.5 rounded-full"
-                            style={{ backgroundColor: cat.color }}
-                          />
-                          {cat.name}
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  onSelectOption={setCategorieSaisie}
+                  onSearch={chercherCategorie}
+                  initialOptions={categoriesInitiales}
+                  placeholder="Sélectionner..."
+                  searchPlaceholder="Rechercher une catégorie"
+                  emptyMessage="Aucune catégorie ne correspond."
+                />
               </div>
               <CurrencyAmountInput
                 id="expense-amount"

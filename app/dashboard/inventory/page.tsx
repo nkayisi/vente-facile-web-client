@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSession } from "next-auth/react";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { PlusQueLaListe } from "@/components/shared/plus-que-la-liste";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
@@ -101,6 +103,9 @@ const scopeConfig: Record<InventoryScopeType, { label: string }> = {
   product: { label: "Par produit" },
 };
 
+/** Une page de choix (catégories, articles) : au-delà, la liste demande de préciser. */
+const TAILLE_CHOIX = 50;
+
 export default function InventoryPage() {
   const { data: session } = useSession();
   const router = useRouter();
@@ -111,6 +116,19 @@ export default function InventoryPage() {
   const entrepots = useEntrepots({ liste: true });
   const warehouses = entrepots.tous;
   const [categories, setCategories] = useState<Category[]>([]);
+  // ┌────────────────────────────────────────────────────────────────────┐
+  // │ LES CATÉGORIES SE CHERCHENT AU SERVEUR.                             │
+  // │                                                                    │
+  // │ La liste s'arrêtait aux 20 premières, sans un mot, et un effet     │
+  // │ décochait ensuite toute catégorie absente de ces 20. Elle cherche  │
+  // │ désormais dans TOUTES celles qui ont du stock dans l'entrepôt, et  │
+  // │ une case cochée survit à la recherche suivante.                    │
+  // └────────────────────────────────────────────────────────────────────┘
+  const [categorieRecherche, setCategorieRecherche] = useState("");
+  const rechercheCategorie = useDebouncedValue(categorieRecherche.trim(), 350);
+  const [categoriesTotal, setCategoriesTotal] = useState<number | null>(null);
+  const [categoriesEnCours, setCategoriesEnCours] = useState(false);
+  const [categoriesChoisies, setCategoriesChoisies] = useState<Record<string, Category>>({});
   // Le nombre d'articles en stock de l'entrepôt CHOISI pour une nouvelle session.
   // `null` : pas encore su. Voir l'encadré de l'effet qui le relève.
   const [articlesDansLEntrepot, setArticlesDansLEntrepot] = useState<number | null>(null);
@@ -119,6 +137,7 @@ export default function InventoryPage() {
   const [productSearchResults, setProductSearchResults] = useState<Product[]>([]);
   const [productDetailsById, setProductDetailsById] = useState<Record<string, Product>>({});
   const [productSearchLoading, setProductSearchLoading] = useState(false);
+  const [productSearchTotal, setProductSearchTotal] = useState<number | null>(null);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -160,8 +179,12 @@ export default function InventoryPage() {
   // Cancel dialog
   const [sessionToCancel, setSessionToCancel] = useState<InventorySession | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
+  // « Aucune catégorie » ne se conclut que SANS recherche : un terme qui ne
+  // trouve rien ne dit pas que l'entrepôt n'en a aucune.
+  const aucuneCategorieDansLEntrepot =
+    Boolean(newSession.warehouse) && !rechercheCategorie && categoriesTotal === 0;
   const hasEligibleCategoriesForSelectedWarehouse =
-    newSession.scope_type !== "category" || categories.length > 0;
+    newSession.scope_type !== "category" || !aucuneCategorieDansLEntrepot;
 
   // Fetch organization
 
@@ -196,34 +219,45 @@ export default function InventoryPage() {
   }, [newSession.warehouse, warehouses, session?.accessToken, organization?.id]);
   const entrepotVide = Boolean(newSession.warehouse) && articlesDansLEntrepot === 0;
 
-  // Fetch categories with available stock for selected warehouse
+  // Les catégories avec du stock dans l'entrepôt choisi, cherchées au serveur.
   useEffect(() => {
-    async function fetchCategoriesForWarehouse() {
+    let annule = false;
+    async function lire() {
       if (!session?.accessToken || !organization?.id || !newSession.warehouse) {
         setCategories([]);
+        setCategoriesTotal(null);
         return;
       }
-      const catResult = await getCategories(session.accessToken, organization.id, {
-        warehouse: newSession.warehouse,
-        with_stock: true,
-      });
-      if (catResult.success && catResult.data) {
-        setCategories(catResult.data.results || []);
-      } else {
-        setCategories([]);
+      setCategoriesEnCours(true);
+      try {
+        const catResult = await getCategories(session.accessToken, organization.id, {
+          warehouse: newSession.warehouse,
+          with_stock: true,
+          search: rechercheCategorie || undefined,
+          page_size: TAILLE_CHOIX,
+        });
+        if (annule) return;
+        setCategories(catResult.success && catResult.data ? catResult.data.results || [] : []);
+        setCategoriesTotal(catResult.success && catResult.data ? catResult.data.count : null);
+      } finally {
+        if (!annule) setCategoriesEnCours(false);
       }
     }
-    fetchCategoriesForWarehouse();
-  }, [session?.accessToken, organization?.id, newSession.warehouse]);
+    void lire();
+    return () => {
+      annule = true;
+    };
+  }, [session?.accessToken, organization?.id, newSession.warehouse, rechercheCategorie]);
 
-  useEffect(() => {
-    if (!newSession.category_ids?.length) return;
-    const validIds = new Set(categories.map((cat) => cat.id));
-    const nextSelected = newSession.category_ids.filter((id) => validIds.has(id));
-    if (nextSelected.length !== newSession.category_ids.length) {
-      setNewSession((prev) => ({ ...prev, category_ids: nextSelected }));
-    }
-  }, [categories, newSession.category_ids]);
+  // Les cases cochées hors de la page affichée restent visibles, en tête.
+  const categoriesAffichees = useMemo(() => {
+    const ici = new Set(categories.map((c) => c.id));
+    const ailleurs = (newSession.category_ids || [])
+      .filter((id) => !ici.has(id))
+      .map((id) => categoriesChoisies[id])
+      .filter((c): c is Category => Boolean(c));
+    return [...ailleurs, ...categories];
+  }, [categories, categoriesChoisies, newSession.category_ids]);
 
   // Fetch sessions
   const fetchSessions = useCallback(async () => {
@@ -272,14 +306,8 @@ export default function InventoryPage() {
       toast.error("Sélectionnez au moins une catégorie");
       return;
     }
-    if (newSession.scope_type === "category" && newSession.category_ids?.length) {
-      const validCategoryIds = new Set(categories.map((cat) => cat.id));
-      const hasInvalidSelection = newSession.category_ids.some((id) => !validCategoryIds.has(id));
-      if (hasInvalidSelection) {
-        toast.error("Certaines catégories ne sont plus disponibles pour cet entrepôt. Veuillez vérifier la sélection.");
-        return;
-      }
-    }
+    // Une catégorie sans stock dans l'entrepôt est refusée par le SERVEUR, avec
+    // son message : la page n'en connaît qu'une partie, elle ne peut pas juger.
     if (newSession.scope_type === "product" && (!newSession.product_ids || newSession.product_ids.length === 0)) {
       toast.error("Sélectionnez au moins un produit");
       return;
@@ -311,7 +339,7 @@ export default function InventoryPage() {
       try {
         const result = await getProducts(token, orgId, {
           search: q,
-          page_size: 50,
+          page_size: TAILLE_CHOIX,
           is_active: true,
           in_stock: true,
           warehouse: newSession.warehouse || undefined,
@@ -319,6 +347,7 @@ export default function InventoryPage() {
         if (result.success && result.data) {
           const list = result.data.results || [];
           setProductSearchResults(list);
+          setProductSearchTotal(result.data.count);
           setProductDetailsById(prev => {
             const next = { ...prev };
             for (const p of list) {
@@ -686,6 +715,8 @@ export default function InventoryPage() {
                   // Le décompte de l'entrepôt précédent ne vaut plus : on ne
                   // dit rien tant que celui-ci n'est pas lu.
                   setArticlesDansLEntrepot(null);
+                  setCategorieRecherche("");
+                  setCategoriesChoisies({});
                   setNewSession((prev) => ({
                     ...prev,
                     warehouse: val || "",
@@ -738,13 +769,26 @@ export default function InventoryPage() {
                 {(newSession.category_ids?.length || 0) > 0 && (
                   <p className="text-xs text-orange-600">{pluriel(newSession.category_ids?.length ?? 0, "catégorie sélectionnée", "catégories sélectionnées")}</p>
                 )}
-                {newSession.warehouse && categories.length === 0 && (
+                {aucuneCategorieDansLEntrepot && (
                   <p className="text-xs text-orange-600">
                     Aucune catégorie avec stock dans cet entrepôt.
                   </p>
                 )}
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                  <Input
+                    placeholder="Rechercher une catégorie"
+                    value={categorieRecherche}
+                    onChange={(e) => setCategorieRecherche(e.target.value)}
+                    className="pl-10"
+                    disabled={!newSession.warehouse}
+                  />
+                  {categoriesEnCours && (
+                    <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-gray-400" aria-hidden />
+                  )}
+                </div>
                 <div className="border rounded-md p-3 max-h-48 overflow-y-auto space-y-1">
-                  {categories.map((cat) => (
+                  {categoriesAffichees.map((cat) => (
                     <label key={cat.id} className="flex items-center justify-between gap-2 text-sm cursor-pointer hover:bg-gray-50 rounded px-2 py-1.5">
                       <div className="flex items-center gap-2">
                         <input
@@ -758,6 +802,9 @@ export default function InventoryPage() {
                                 ? [...ids, cat.id]
                                 : ids.filter((id) => id !== cat.id),
                             });
+                            if (e.target.checked) {
+                              setCategoriesChoisies((prev) => ({ ...prev, [cat.id]: cat }));
+                            }
                           }}
                           className="rounded border-gray-300 text-orange-500 focus:ring-orange-500"
                         />
@@ -768,12 +815,17 @@ export default function InventoryPage() {
                       )}
                     </label>
                   ))}
-                  {categories.length === 0 && (
+                  {categoriesAffichees.length === 0 && !categoriesEnCours && (
                     <p className="text-sm text-gray-500 text-center py-2">
-                      Aucune catégorie disponible pour cet entrepôt
+                      {!newSession.warehouse
+                        ? "Choisissez d'abord l'entrepôt"
+                        : rechercheCategorie
+                          ? "Aucune catégorie ne correspond"
+                          : "Aucune catégorie disponible pour cet entrepôt"}
                     </p>
                   )}
                 </div>
+                <PlusQueLaListe montres={categories.length} total={categoriesTotal} />
               </div>
             )}
             {newSession.scope_type === "product" && (
@@ -842,6 +894,7 @@ export default function InventoryPage() {
                     </p>
                   )}
                 </div>
+                <PlusQueLaListe montres={productSearchResults.length} total={productSearchTotal} />
               </div>
             )}
             <div className="space-y-2">

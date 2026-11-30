@@ -3,6 +3,7 @@
 import { chromeDeSecours } from "@/lib/receipt/chrome";
 import { flattenDrfErrors } from "@/lib/api/drf-error";
 import { Customer, getCustomer, getCustomers, createCustomer, CreateCustomerData } from "@/actions/contacts.actions";
+import { compte } from "@/lib/admin/format";
 import { getProducts, Product, searchProductByBarcode } from "@/actions/products.actions";
 import { CreateProductSuggestion } from "@/components/products/create-product-suggestion";
 import { ScanCameraDialog } from "@/components/sales/scan-camera-dialog";
@@ -77,6 +78,8 @@ import {
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { toast } from "sonner";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -423,6 +426,8 @@ const CREDIT_OPTION = "__credit__";
 
 /** Taille d'une page du catalogue du comptoir. */
 const CATALOGUE_PAR_PAGE = 50;
+/** Les clients montrés par recherche : au-delà, la boîte demande de préciser. */
+const TAILLE_RECHERCHE_CLIENTS = 20;
 
 /**
  * Le catalogue du comptoir : TOUT le vendable de l'organisation, le stock
@@ -467,7 +472,6 @@ export default function POSPage() {
   const maxSaleDiscountPercent = maxSaleDiscountOf(organization);
   const [currentSession, setCurrentSession] = useState<RegisterSession | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
 
   // Cart state
@@ -533,6 +537,33 @@ export default function POSPage() {
   const [showCustomerDialog, setShowCustomerDialog] = useState(false);
   const [customerSearch, setCustomerSearch] = useState("");
   const [customerDialogMode, setCustomerDialogMode] = useState<"search" | "create">("search");
+  // ┌────────────────────────────────────────────────────────────────────┐
+  // │ LES CLIENTS SE CHERCHENT AU SERVEUR, à l'ouverture de la boîte.     │
+  // │                                                                    │
+  // │ Le comptoir en chargeait 500 au démarrage puis filtrait dans le    │
+  // │ navigateur : au-delà, un client existait et ne se trouvait pas, et │
+  // │ « Créer » en faisait naître le doublon. Le serveur cherche dans    │
+  // │ nom, code, téléphone, e-mail et raison sociale ; quand il trouve   │
+  // │ plus qu'on n'affiche, la boîte le DIT.                             │
+  // └────────────────────────────────────────────────────────────────────┘
+  const queryClient = useQueryClient();
+  const rechercheClient = useDebouncedValue(customerSearch.trim(), 300);
+  const jetonClients = session?.accessToken;
+  const orgClients = organization?.id;
+  const clientsTrouves = useQuery({
+    queryKey: ["pos-clients", orgClients, rechercheClient],
+    queryFn: async () => {
+      const r = await getCustomers(jetonClients!, orgClients!, { search: rechercheClient || undefined, page_size: TAILLE_RECHERCHE_CLIENTS });
+      if (!r.success || !r.data) throw new Error(r.message || "Clients illisibles");
+      return r.data;
+    },
+    enabled: showCustomerDialog && customerDialogMode === "search" && Boolean(jetonClients && orgClients),
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  });
+  const clientsAffiches = clientsTrouves.data?.results ?? [];
+  const clientsTotal = clientsTrouves.data?.count ?? 0;
+  const clientsEnAttente = clientsTrouves.isFetching || customerSearch.trim() !== rechercheClient;
   const [newCustomerData, setNewCustomerData] = useState<CreateCustomerData>({
     name: "",
     phone: "",
@@ -610,13 +641,10 @@ export default function POSPage() {
           }
           setCurrentSession(sessionResult.data!);
 
-          // Fetch products, customers, payment methods, currencies, locked products
+          // Articles, moyens de paiement, devises, verrous. Les clients, eux, se cherchent au serveur à l'ouverture de leur boîte.
           const posWarehouseId = sessionResult.data?.warehouse || undefined;
-          const [productsResult, customersResult, paymentMethodsResult, currenciesResult, lockedResult] = await Promise.all([
+          const [productsResult, paymentMethodsResult, currenciesResult, lockedResult] = await Promise.all([
             getProducts(session.accessToken, org.id, filtresCatalogue(posWarehouseId, 1)),
-            // `page_size` explicite : sans lui, seule la première page DRF
-            // remontait et les clients suivants étaient introuvables au POS.
-            getCustomers(session.accessToken, org.id, { page_size: 500 }),
             getPaymentMethods(session.accessToken, org.id, { is_active: true }),
             getOrganizationCurrencies(session.accessToken, org.id),
             getLockedProducts(session.accessToken, org.id, posWarehouseId),
@@ -628,9 +656,6 @@ export default function POSPage() {
             setProductsHasMore(Boolean(productsResult.data.next));
           } else {
             toast.error(productsResult.message || "Erreur lors du chargement des produits");
-          }
-          if (customersResult.success && customersResult.data) {
-            setCustomers(customersResult.data.results || []);
           }
           if (paymentMethodsResult.success && paymentMethodsResult.data) {
             setPaymentMethods(paymentMethodsResult.data);
@@ -1801,7 +1826,8 @@ export default function POSPage() {
       const result = await createCustomer(session.accessToken, organization.id, newCustomerData);
       if (result.success && result.data) {
         toast.success(`Client "${result.data.name}" créé avec succès`);
-        setCustomers(prev => [result.data!, ...prev]);
+        // La prochaine recherche le trouve : les réponses gardées ne le connaissent pas.
+        void queryClient.invalidateQueries({ queryKey: ["pos-clients"] });
         setSelectedCustomer(result.data);
         setShowCustomerDialog(false);
         setCustomerDialogMode("search");
@@ -1923,13 +1949,6 @@ export default function POSPage() {
 
   // Produits affichés : résultats de recherche backend ou produits initiaux
   const displayedProducts = searchQuery.trim() ? searchResults : products;
-
-  // Filter customers
-  const filteredCustomers = customers.filter(
-    c =>
-      c.name.toLowerCase().includes(customerSearch.toLowerCase()) ||
-      (c.phone && c.phone.includes(customerSearch))
-  );
 
   if (isLoading) {
     return (
@@ -3606,35 +3625,46 @@ export default function POSPage() {
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                 <Input
-                  placeholder="Rechercher par nom ou téléphone..."
+                  placeholder="Nom, téléphone, code ou e-mail"
                   value={customerSearch}
                   onChange={e => setCustomerSearch(e.target.value)}
                   className="pl-9"
                 />
+                {clientsEnAttente && clientsAffiches.length > 0 && (
+                  <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-muted-foreground" aria-hidden />
+                )}
               </div>
 
-              <div className="max-h-64 overflow-y-auto space-y-2">
-                {filteredCustomers.length === 0 ? (
+              <div className="max-h-64 overflow-y-auto space-y-2" aria-busy={clientsEnAttente}>
+                {clientsTrouves.isError ? (
+                  <p className="py-4 text-center text-sm text-destructive">La liste des clients n&apos;a pas pu être lue. Réessayez.</p>
+                ) : clientsAffiches.length === 0 && clientsEnAttente ? (
+                  <div className="flex justify-center py-6">
+                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                  </div>
+                ) : clientsAffiches.length === 0 ? (
                   <div className="text-center py-4">
-                    <p className="text-gray-500 mb-3">Aucun client trouvé</p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setNewCustomerData({
-                          name: customerSearch,
-                          phone: "",
-                          customer_type: "individual",
-                        });
-                        setCustomerDialogMode("create");
-                      }}
-                    >
-                      <UserPlus className="h-4 w-4 mr-2" />
-                      Créer &quot;{customerSearch}&quot;
-                    </Button>
+                    <p className="text-gray-500 mb-3">{customerSearch.trim() ? "Aucun client ne correspond" : "Aucun client pour l'instant"}</p>
+                    {customerSearch.trim() && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setNewCustomerData({
+                            name: customerSearch,
+                            phone: "",
+                            customer_type: "individual",
+                          });
+                          setCustomerDialogMode("create");
+                        }}
+                      >
+                        <UserPlus className="h-4 w-4 mr-2" />
+                        Créer &quot;{customerSearch}&quot;
+                      </Button>
+                    )}
                   </div>
                 ) : (
-                  filteredCustomers.map(customer => (
+                  clientsAffiches.map(customer => (
                     <Button
                       key={customer.id}
                       variant="ghost"
@@ -3660,6 +3690,11 @@ export default function POSPage() {
                   ))
                 )}
               </div>
+              {clientsTotal > clientsAffiches.length && (
+                <p className="text-xs text-muted-foreground">
+                  {compte(clientsAffiches.length, "client affiché", "clients affichés")} sur {clientsTotal} : précisez la recherche pour trouver les autres.
+                </p>
+              )}
 
               <DialogFooter className="flex-row justify-between sm:justify-between">
                 <Button
