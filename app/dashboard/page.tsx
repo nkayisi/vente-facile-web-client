@@ -87,22 +87,34 @@ const COLORS = ["#f97316", "#3b82f6", "#22c55e", "#a855f7", "#ec4899", "#14b8a6"
  * │ que `StatStripItem` et que le terminal.                                  │
  * └──────────────────────────────────────────────────────────────────────────┘
  */
+/** Une variation qui s'arrondit à 0 % est NEUTRE : ni flèche, ni couleur. */
+function sensDeLaVariation(valeur: number): "neutre" | "hausse" | "baisse" {
+  if (Math.round(valeur) === 0) return "neutre";
+  return valeur > 0 ? "hausse" : "baisse";
+}
+
+const TON_DE_LA_VARIATION = {
+  neutre: "text-gray-500",
+  hausse: "text-green-600",
+  baisse: "text-red-600",
+} as const;
+
 function Variation({ valeur }: { valeur: number | null | undefined }) {
   if (valeur === null || valeur === undefined) return null;
-  const arrondie = Math.round(valeur);
-  const nul = arrondie === 0;
-  const positif = valeur >= 0;
-  const ton = nul ? "text-gray-500" : positif ? "text-green-600" : "text-red-600";
+  const sens = sensDeLaVariation(valeur);
 
   return (
-    <div className="flex items-center mt-2 text-sm">
-      {nul ? null : positif ? (
-        <ArrowUpRight className="h-4 w-4 text-green-600 mr-1" />
-      ) : (
-        <ArrowDownRight className="h-4 w-4 text-red-600 mr-1" />
-      )}
-      <span className={`font-medium tabular-nums ${ton}`}>{Math.abs(arrondie)}%</span>
-      <span className="text-gray-500 ml-2">vs période précédente</span>
+    // `flex-wrap` : dans une carte étroite, « vs période précédente » passe
+    // sous le pourcentage au lieu de sortir du cadre.
+    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+      <span
+        className={`inline-flex items-center gap-1 font-medium tabular-nums ${TON_DE_LA_VARIATION[sens]}`}
+      >
+        {sens === "hausse" && <ArrowUpRight className="h-4 w-4 text-green-600" />}
+        {sens === "baisse" && <ArrowDownRight className="h-4 w-4 text-red-600" />}
+        {Math.abs(Math.round(valeur))}%
+      </span>
+      <span className="text-gray-500">vs période précédente</span>
     </div>
   );
 }
@@ -210,7 +222,11 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="space-y-6">
+    // `@container` : les grilles de la page suivent sa largeur RÉELLE, pas
+    // celle de la fenêtre. À 1024 px de fenêtre, la barre latérale en prend
+    // 256 ; quatre cartes de 160 px y coupaient montant et variation, et la
+    // carte des encaissements, à 224 px, laissait sortir ses montants.
+    <div className="@container space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -237,7 +253,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 gap-6 @md:grid-cols-2 @4xl:grid-cols-4">
         {/* Total Sales */}
         <Card className="gap-0">
           <CardHeader className="flex flex-row items-center justify-between">
@@ -262,12 +278,12 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="pt-0">
             <StatValue value={stats ? formatNumber(stats.cards.total_customers.value as number) : "0"} />
-            <div className="flex items-center mt-2 text-sm">
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
               <span className="text-green-600 font-medium tabular-nums">
                 +{stats?.cards.total_customers.new_count || 0}
               </span>
               {/* « +1 nouveaux » ne s'accorde pas. Le terminal accordait déjà. */}
-              <span className="text-gray-500 ml-2">
+              <span className="text-gray-500">
                 {(stats?.cards.total_customers.new_count || 0) > 1 ? "nouveaux" : "nouveau"}{" "}
                 cette période
               </span>
@@ -321,7 +337,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 gap-6 @4xl:grid-cols-3">
         {/* ┌──────────────────────────────────────────────────────────────────┐
             │ LA COURBE PREND TOUTE LA HAUTEUR DE SA CARTE.                    │
             │                                                                  │
@@ -339,7 +355,7 @@ export default function DashboardPage() {
             │ mesure son parent, gonflerait alors à chaque rendu. Le plancher  │
             │ à 300 garde la courbe lisible quand c'est ELLE la plus haute.    │
             └──────────────────────────────────────────────────────────────────┘ */}
-        <Card className="lg:col-span-2">
+        <Card className="@4xl:col-span-2">
           <CardHeader>
             <div className="flex items-center justify-between">
               <div>
@@ -445,21 +461,24 @@ export default function DashboardPage() {
                     ferait de cet anneau une conversion de plus au lieu d'une
                     lecture de ce qui est réellement entré au tiroir. */}
                 <div className="space-y-2 border-t border-gray-100 pt-4">
+                  {/* Le montant natif passe SOUS le montant converti : sur une
+                      même ligne, « 129 400 000 CDF » sortait de la carte dès
+                      qu'elle faisait moins de 250 px. */}
                   {currencyChartData.map((c, index) => (
-                    <div key={c.name} className="flex items-center gap-3 text-sm">
+                    <div key={c.name} className="flex items-start gap-3 text-sm">
                       <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
                         style={{ backgroundColor: COLORS[index % COLORS.length] }}
                       />
                       <span className="font-medium text-gray-700">{c.name}</span>
-                      <span className="ml-auto text-gray-900 tabular-nums">
-                        {formatPrice(c.value)}
-                      </span>
-                      {c.name !== stats?.currency ? (
-                        <span className="text-xs text-gray-500 tabular-nums">
-                          ({c.native.toLocaleString("fr-CD")} {c.name})
-                        </span>
-                      ) : null}
+                      <div className="ml-auto min-w-0 text-right tabular-nums [overflow-wrap:anywhere]">
+                        <p className="text-gray-900">{formatPrice(c.value)}</p>
+                        {c.name !== stats?.currency ? (
+                          <p className="text-xs text-gray-500">
+                            ({c.native.toLocaleString("fr-CD")} {c.name})
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -501,7 +520,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Bottom Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-6 @3xl:grid-cols-2">
         {/* Top Products */}
         <Card>
           <CardHeader>

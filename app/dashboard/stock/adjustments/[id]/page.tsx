@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter, useParams } from "next/navigation";
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -233,9 +234,11 @@ export default function AdjustmentDetailPage() {
       {/* Status Card */}
       <Card>
         <CardContent className="p-6">
-          <div className="flex items-center justify-between">
+          {/* `flex-wrap` : sur un téléphone, la différence passe sous le statut
+              au lieu de sortir de la carte. */}
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-              <div className={`p-3 rounded-lg ${statusConfig.color}`}>
+              <div className={`shrink-0 p-3 rounded-lg ${statusConfig.color}`}>
                 <StatusIcon className="h-6 w-6" />
               </div>
               <div>
@@ -243,15 +246,15 @@ export default function AdjustmentDetailPage() {
                 <p className="text-lg font-semibold">{statusConfig.label}</p>
               </div>
             </div>
-            <div className="text-right">
+            <div className="min-w-0 text-right">
               <p className="text-sm text-gray-500">Différence totale</p>
-              <p
+              <ValeurAjustee
                 className={`text-2xl font-bold ${totalDiff > 0 ? "text-green-600" : totalDiff < 0 ? "text-red-600" : "text-gray-900"
                   }`}
               >
                 {totalDiff > 0 ? "+" : ""}
                 {formatPrice(totalDiff)}
-              </p>
+              </ValeurAjustee>
             </div>
           </div>
         </CardContent>

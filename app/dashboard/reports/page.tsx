@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
 import { SearchableSelectAsync, type AsyncSearchResult, type AsyncSelectOption } from "@/components/ui/searchable-select-async";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
@@ -1347,7 +1348,7 @@ export default function ReportsPage() {
                         </p>
                         {parseFloat(customer.current_balance) > 0 && (
                           <p className="text-xs text-red-500">
-                            Doit: {formatPrice(parseFloat(customer.current_balance))}
+                            Doit : {formatPrice(parseFloat(customer.current_balance))}
                           </p>
                         )}
                       </div>
@@ -1450,9 +1451,12 @@ export default function ReportsPage() {
                             <p className="text-sm font-medium">
                               {formatChartDate(flux.period)}
                             </p>
-                            <p className="text-xs text-gray-500 truncate">
-                              Entrées {formatPrice(parseFloat(flux.income))} · Sorties{" "}
-                              {formatPrice(parseFloat(flux.expenses))}
+                            {/* Deux montants qui passent à la ligne plutôt
+                                qu'une ligne coupée : « Sorties 147 1… » est un
+                                montant faux. */}
+                            <p className="flex flex-wrap gap-x-2 text-xs text-gray-500 tabular-nums">
+                              <span>Entrées {formatPrice(parseFloat(flux.income))}</span>
+                              <span>Sorties {formatPrice(parseFloat(flux.expenses))}</span>
                             </p>
                           </div>
                           <div className="text-right shrink-0">
@@ -1460,7 +1464,7 @@ export default function ReportsPage() {
                                 chercher ici : il porte sa couleur, le reste
                                 reste neutre pour qu'elle se voie. */}
                             <p
-                              className={`text-sm font-semibold ${
+                              className={`text-sm font-semibold tabular-nums ${
                                 net < 0 ? "text-red-600" : ""
                               }`}
                             >
@@ -1561,26 +1565,26 @@ export default function ReportsPage() {
                 <Card className="p-0">
                   <CardContent className="p-4">
                     <p className="text-xs text-gray-500">Solde d'ouverture</p>
-                    <p className="text-xl mt-1 font-bold">{formatPrice(parseFloat(dailyCashReport.report.opening_balance))}</p>
+                    <ValeurAjustee className="text-xl mt-1 font-bold">{formatPrice(parseFloat(dailyCashReport.report.opening_balance))}</ValeurAjustee>
                   </CardContent>
                 </Card>
                 <Card className="p-0">
                   <CardContent className="p-4">
                     <p className="text-xs text-gray-500">Solde de clôture</p>
-                    <p className="text-xl mt-1 font-bold">{formatPrice(parseFloat(dailyCashReport.report.closing_balance))}</p>
+                    <ValeurAjustee className="text-xl mt-1 font-bold">{formatPrice(parseFloat(dailyCashReport.report.closing_balance))}</ValeurAjustee>
                   </CardContent>
                 </Card>
                 <Card className="p-0">
                   <CardContent className="p-4">
                     <p className="text-xs text-gray-500">Ventes du jour</p>
-                    <p className="text-xl mt-1 font-bold text-green-600">{formatPrice(parseFloat(dailyCashReport.report.total_sales))}</p>
+                    <ValeurAjustee className="text-xl mt-1 font-bold text-green-600">{formatPrice(parseFloat(dailyCashReport.report.total_sales))}</ValeurAjustee>
                     <p className="text-xs float-right text-gray-500">{dailyCashReport.report.total_sales_count} ventes</p>
                   </CardContent>
                 </Card>
                 <Card className="p-0">
                   <CardContent className="p-4">
                     <p className="text-xs text-gray-500">Dépenses</p>
-                    <p className="text-xl mt-1 font-bold text-red-600">{formatPrice(parseFloat(dailyCashReport.report.expenses))}</p>
+                    <ValeurAjustee className="text-xl mt-1 font-bold text-red-600">{formatPrice(parseFloat(dailyCashReport.report.expenses))}</ValeurAjustee>
                     <p className="text-xs float-right text-gray-500">{dailyCashReport.report.expenses_count} dépenses</p>
                   </CardContent>
                 </Card>
@@ -1595,19 +1599,19 @@ export default function ReportsPage() {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                     <div className="text-center p-3 bg-green-50 rounded-lg">
                       <p className="text-xs text-gray-500">Espèces</p>
-                      <p className="text-lg font-semibold text-green-600">{formatPrice(parseFloat(dailyCashReport.report.cash_sales))}</p>
+                      <ValeurAjustee className="text-lg font-semibold text-green-600">{formatPrice(parseFloat(dailyCashReport.report.cash_sales))}</ValeurAjustee>
                     </div>
                     <div className="text-center p-3 bg-blue-50 rounded-lg">
                       <p className="text-xs text-gray-500">Mobile Money</p>
-                      <p className="text-lg font-semibold text-blue-600">{formatPrice(parseFloat(dailyCashReport.report.mobile_money_sales))}</p>
+                      <ValeurAjustee className="text-lg font-semibold text-blue-600">{formatPrice(parseFloat(dailyCashReport.report.mobile_money_sales))}</ValeurAjustee>
                     </div>
                     <div className="text-center p-3 bg-purple-50 rounded-lg">
                       <p className="text-xs text-gray-500">Carte</p>
-                      <p className="text-lg font-semibold text-purple-600">{formatPrice(parseFloat(dailyCashReport.report.card_sales))}</p>
+                      <ValeurAjustee className="text-lg font-semibold text-purple-600">{formatPrice(parseFloat(dailyCashReport.report.card_sales))}</ValeurAjustee>
                     </div>
                     <div className="text-center p-3 bg-orange-50 rounded-lg">
                       <p className="text-xs text-gray-500">Crédit</p>
-                      <p className="text-lg font-semibold text-orange-600">{formatPrice(parseFloat(dailyCashReport.report.credit_sales))}</p>
+                      <ValeurAjustee className="text-lg font-semibold text-orange-600">{formatPrice(parseFloat(dailyCashReport.report.credit_sales))}</ValeurAjustee>
                     </div>
                   </div>
                 </CardContent>
@@ -1699,22 +1703,22 @@ export default function ReportsPage() {
                   <div className="text-center p-3 bg-green-50 rounded-lg">
                     <ArrowDown className="h-5 w-5 mx-auto text-green-600 mb-1" />
                     <p className="text-xs text-gray-500">Entrées totales</p>
-                    <p className="text-lg font-semibold text-green-600">{formatDecimal(stockMovementsSummary.total_in)}</p>
+                    <ValeurAjustee className="text-lg font-semibold text-green-600">{formatDecimal(stockMovementsSummary.total_in)}</ValeurAjustee>
                   </div>
                   <div className="text-center p-3 bg-red-50 rounded-lg">
                     <ArrowUp className="h-5 w-5 mx-auto text-red-600 mb-1" />
                     <p className="text-xs text-gray-500">Sorties totales</p>
-                    <p className="text-lg font-semibold text-red-600">{formatDecimal(stockMovementsSummary.total_out)}</p>
+                    <ValeurAjustee className="text-lg font-semibold text-red-600">{formatDecimal(stockMovementsSummary.total_out)}</ValeurAjustee>
                   </div>
                   <div className="text-center p-3 bg-orange-50 rounded-lg">
                     <ShoppingCart className="h-5 w-5 mx-auto text-orange-600 mb-1" />
                     <p className="text-xs text-gray-500">Ventes</p>
-                    <p className="text-lg font-semibold text-orange-600">{formatDecimal(stockMovementsSummary.sales_out)}</p>
+                    <ValeurAjustee className="text-lg font-semibold text-orange-600">{formatDecimal(stockMovementsSummary.sales_out)}</ValeurAjustee>
                   </div>
                   <div className="text-center p-3 bg-blue-50 rounded-lg">
                     <Minus className="h-5 w-5 mx-auto text-blue-600 mb-1" />
                     <p className="text-xs text-gray-500">Retours</p>
-                    <p className="text-lg font-semibold text-blue-600">{formatDecimal(stockMovementsSummary.returns_in)}</p>
+                    <ValeurAjustee className="text-lg font-semibold text-blue-600">{formatDecimal(stockMovementsSummary.returns_in)}</ValeurAjustee>
                   </div>
                 </div>
               </CardContent>
@@ -1831,27 +1835,27 @@ export default function ReportsPage() {
                 <Card className="p-0">
                   <CardContent className="p-4">
                     <p className="text-xs text-gray-500">CA (HT net)</p>
-                    <p className="text-xl mt-1 font-bold">{formatPrice(parseFloat(profitMargins.total_revenue))}</p>
+                    <ValeurAjustee className="text-xl mt-1 font-bold">{formatPrice(parseFloat(profitMargins.total_revenue))}</ValeurAjustee>
                   </CardContent>
                 </Card>
                 <Card className="p-0">
                   <CardContent className="p-4">
                     <p className="text-xs text-gray-500">Coût des marchandises</p>
-                    <p className="text-xl mt-1 font-bold">{formatPrice(parseFloat(profitMargins.total_cost))}</p>
+                    <ValeurAjustee className="text-xl mt-1 font-bold">{formatPrice(parseFloat(profitMargins.total_cost))}</ValeurAjustee>
                   </CardContent>
                 </Card>
                 <Card className="p-0">
                   <CardContent className="p-4">
                     <p className="text-xs text-gray-500">Bénéfice brut</p>
-                    <p className="text-xl mt-1 font-bold text-green-600">{formatPrice(parseFloat(profitMargins.gross_profit))}</p>
-                    <p className="text-xs float-right text-green-600">Marge: {profitMargins.gross_margin_percentage}%</p>
+                    <ValeurAjustee className="text-xl mt-1 font-bold text-green-600">{formatPrice(parseFloat(profitMargins.gross_profit))}</ValeurAjustee>
+                    <p className="text-xs float-right text-green-600">Marge : {formatDecimal(Number(profitMargins.gross_margin_percentage), 2)} %</p>
                   </CardContent>
                 </Card>
                 <Card className="p-0">
                   <CardContent className="p-4">
                     <p className="text-xs text-gray-500">Bénéfice net</p>
-                    <p className="text-xl mt-1 font-bold text-purple-600">{formatPrice(parseFloat(profitMargins.net_profit))}</p>
-                    <p className="text-xs float-right text-purple-600">Marge: {profitMargins.net_margin_percentage}%</p>
+                    <ValeurAjustee className="text-xl mt-1 font-bold text-purple-600">{formatPrice(parseFloat(profitMargins.net_profit))}</ValeurAjustee>
+                    <p className="text-xs float-right text-purple-600">Marge : {formatDecimal(Number(profitMargins.net_margin_percentage), 2)} %</p>
                   </CardContent>
                 </Card>
               </div>
@@ -2013,9 +2017,9 @@ export default function ReportsPage() {
                 <Card className="p-0">
                   <CardContent className="p-4">
                     <p className="text-xs text-gray-500">Ventes</p>
-                    <p className="text-xl mt-1 font-bold text-green-600">
+                    <ValeurAjustee className="text-xl mt-1 font-bold text-green-600">
                       {formatPrice(parseFloat(String(userActivity.sales.total)))}
-                    </p>
+                    </ValeurAjustee>
                     <p className="text-xs float-right text-gray-500">
                       {userActivity.sales.count} ventes
                     </p>
@@ -2024,9 +2028,9 @@ export default function ReportsPage() {
                 <Card className="p-0">
                   <CardContent className="p-4">
                     <p className="text-xs text-gray-500">Dépenses créées</p>
-                    <p className="text-xl mt-1 font-bold text-red-600">
+                    <ValeurAjustee className="text-xl mt-1 font-bold text-red-600">
                       {formatPrice(parseFloat(String(userActivity.expenses.total)))}
-                    </p>
+                    </ValeurAjustee>
                     <p className="text-xs float-right text-gray-500">
                       {userActivity.expenses.count} dépenses
                     </p>
@@ -2035,7 +2039,7 @@ export default function ReportsPage() {
                 <Card className="p-0">
                   <CardContent className="p-4">
                     <p className="text-xs text-gray-500">Entrées / Sorties caisse</p>
-                    <p className="text-sm mt-1 font-semibold">
+                    <ValeurAjustee className="text-sm mt-1 font-semibold">
                       <span className="text-green-600">
                         +{formatPrice(parseFloat(String(userActivity.cash.cash_in)))}
                       </span>{" "}
@@ -2043,15 +2047,15 @@ export default function ReportsPage() {
                       <span className="text-red-600">
                         -{formatPrice(parseFloat(String(userActivity.cash.cash_out)))}
                       </span>
-                    </p>
+                    </ValeurAjustee>
                   </CardContent>
                 </Card>
                 <Card className="p-0">
                   <CardContent className="p-4">
                     <p className="text-xs text-gray-500">Caisse nette</p>
-                    <p className="text-xl mt-1 font-bold">
+                    <ValeurAjustee className="text-xl mt-1 font-bold">
                       {formatPrice(parseFloat(String(userActivity.cash.net)))}
-                    </p>
+                    </ValeurAjustee>
                   </CardContent>
                 </Card>
               </div>

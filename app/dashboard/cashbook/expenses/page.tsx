@@ -10,7 +10,6 @@ import Link from "next/link";
 import {
   ArrowLeft,
   Plus,
-  Search,
   MoreHorizontal,
   CheckCircle,
   XCircle,
@@ -102,6 +101,7 @@ import {
 import { DataPagination } from "@/components/shared/DataPagination";
 import { useOrganization } from "@/components/auth/organization-checker";
 import { PerimeterFilters, type PerimeterValue } from "@/components/filters/perimeter-filters";
+import { BarreDeFiltres, FiltreDate, FiltreRecherche } from "@/components/filters/barre-de-filtres";
 import { usePerimeter } from "@/hooks/use-perimeter";
 import { useEntrepots } from "@/hooks/use-entrepots";
 import { entrepotsPourUsage } from "@/lib/stock/entrepots";
@@ -642,20 +642,18 @@ export default function ExpensesPage() {
       )}
 
       {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-          <Input
-            placeholder="Rechercher..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9"
-          />
-        </div>
-        <PerimeterFilters value={perimeterValue} onChange={setPerimeter} />
-
+      <BarreDeFiltres>
+        <FiltreRecherche value={searchQuery} onChange={setSearchQuery} />
+        <FiltreDate libelle="Du" value={dateFrom} onChange={setDateFrom} max={dateTo} />
+        <FiltreDate libelle="Au" value={dateTo} onChange={setDateTo} min={dateFrom} />
+        <PerimeterFilters
+          value={perimeterValue}
+          onChange={setPerimeter}
+          className="contents"
+          champClassName="w-full"
+        />
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-full sm:w-[160px]">
+          <SelectTrigger className="w-full" aria-label="Statut">
             <SelectValue placeholder="Statut" />
           </SelectTrigger>
           <SelectContent>
@@ -680,11 +678,11 @@ export default function ExpensesPage() {
           placeholder="Catégorie"
           searchPlaceholder="Rechercher une catégorie"
           noResultsMessage="Aucune catégorie ne correspond."
-          className="w-full sm:w-[180px]"
+          className="w-full"
         />
         {orgCurrencies.length > 1 && (
           <Select value={currencyFilter} onValueChange={setCurrencyFilter}>
-            <SelectTrigger className="w-full sm:w-[140px]">
+            <SelectTrigger className="w-full" aria-label="Devise">
               <SelectValue placeholder="Devise" />
             </SelectTrigger>
             <SelectContent>
@@ -697,19 +695,7 @@ export default function ExpensesPage() {
             </SelectContent>
           </Select>
         )}
-        <Input
-          type="date"
-          value={dateFrom}
-          onChange={(e) => setDateFrom(e.target.value)}
-          className="w-full sm:w-[150px]"
-        />
-        <Input
-          type="date"
-          value={dateTo}
-          onChange={(e) => setDateTo(e.target.value)}
-          className="w-full sm:w-[150px]"
-        />
-      </div>
+      </BarreDeFiltres>
 
       {/* Expenses Table */}
       <Card className="gap-2">

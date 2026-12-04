@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { CheckIcon, ChevronsUpDown, Loader2 } from "lucide-react"
+import { CheckIcon, ChevronDownIcon, Loader2 } from "lucide-react"
 
 import { PlusQueLaListe } from "@/components/shared/plus-que-la-liste"
 import { cn } from "@/lib/utils"
@@ -215,8 +215,12 @@ export function SearchableSelectAsync({
           role="combobox"
           aria-expanded={open}
           disabled={disabled}
+          // Un CHAMP, pas un bouton : même fond blanc et même chevron qu'un
+          // `Select`. Côte à côte dans une barre de filtres, le fond gris de
+          // la variante « outline » et la double flèche faisaient croire à
+          // deux sortes de contrôles.
           className={cn(
-            "w-full justify-between font-normal",
+            "w-full justify-between bg-card font-normal",
             !selectedOption && "text-muted-foreground",
             className
           )}
@@ -225,7 +229,7 @@ export function SearchableSelectAsync({
             {selectedOption && <Pastille color={selectedOption.color} />}
             <span className="truncate">{selectedOption ? selectedOption.label : placeholder}</span>
           </span>
-          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+          <ChevronDownIcon className="ml-2 size-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">

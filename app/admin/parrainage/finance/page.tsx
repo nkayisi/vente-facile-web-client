@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { montant, pourcentage } from "@/lib/admin/format";
@@ -176,19 +177,19 @@ function ResumeFinance({ soldes, chargement }: { soldes: SoldeAdmin[] | undefine
         return (
           <Card key={t.titre} className="gap-2 p-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <Icone className="h-4 w-4" aria-hidden />
               </span>
-              <span className="font-medium text-foreground">{t.titre}</span>
+              <span className="min-w-0 font-medium leading-tight text-foreground">{t.titre}</span>
             </div>
             {chargement ? (
               <Skeleton className="h-7 w-32" />
             ) : t.lignes.length ? (
               <div className="space-y-0.5">
                 {t.lignes.map((l) => (
-                  <p key={l.currency} className="text-xl font-semibold tabular-nums">
+                  <ValeurAjustee key={l.currency} className="text-xl font-semibold" title={montant(l.total, l.currency)}>
                     {montant(l.total, l.currency)}
-                  </p>
+                  </ValeurAjustee>
                 ))}
               </div>
             ) : (

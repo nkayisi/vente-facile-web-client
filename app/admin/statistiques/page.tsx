@@ -22,6 +22,7 @@ import {
   BarChart,
   Bar,
 } from "recharts";
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getAdminMetrics, type AdminMetrics } from "@/actions/admin.actions";
@@ -105,12 +106,12 @@ export default function StatistiquesPage() {
               <CardContent>
                 <p className="text-sm text-muted-foreground">MRR</p>
                 {donnees.mrr_by_currency.length === 0 ? (
-                  <p className="mt-1 text-2xl font-semibold">{montant(0, donnees.currency)}</p>
+                  <ValeurAjustee className="mt-1 text-2xl font-semibold">{montant(0, donnees.currency)}</ValeurAjustee>
                 ) : (
                   donnees.mrr_by_currency.map((d) => (
-                    <p key={d.currency} className="mt-1 text-2xl font-semibold">
+                    <ValeurAjustee key={d.currency} className="mt-1 text-2xl font-semibold">
                       {montant(d.mrr, d.currency)}
-                    </p>
+                    </ValeurAjustee>
                   ))
                 )}
                 <p className="mt-1 text-xs text-muted-foreground">Abonnements annuels comptés au douzième</p>
@@ -119,7 +120,7 @@ export default function StatistiquesPage() {
             <Card className="border">
               <CardContent>
                 <p className="text-sm text-muted-foreground">Revenu moyen par établissement</p>
-                <p className="mt-1 text-2xl font-semibold">{montant(donnees.arpu, donnees.currency)}</p>
+                <ValeurAjustee className="mt-1 text-2xl font-semibold">{montant(donnees.arpu, donnees.currency)}</ValeurAjustee>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {compte(donnees.paying_organizations, "payant", "payants")} · {nombre(donnees.trialing_organizations)} en essai
                 </p>
@@ -128,7 +129,7 @@ export default function StatistiquesPage() {
             <Card className="border">
               <CardContent>
                 <p className="text-sm text-muted-foreground">Attrition sur 30 jours</p>
-                <p className="mt-1 text-2xl font-semibold">{pourcentage(donnees.churn_rate_30d)}</p>
+                <ValeurAjustee className="mt-1 text-2xl font-semibold">{pourcentage(donnees.churn_rate_30d)}</ValeurAjustee>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {donnees.churn_rate_30d === null
                     ? "Personne ne payait il y a 30 jours : rien à mesurer"
@@ -139,7 +140,7 @@ export default function StatistiquesPage() {
             <Card className="border">
               <CardContent>
                 <p className="text-sm text-muted-foreground">Nouveaux payants (30 jours)</p>
-                <p className="mt-1 text-2xl font-semibold">{nombre(donnees.new_paying_30d)}</p>
+                <ValeurAjustee className="mt-1 text-2xl font-semibold">{nombre(donnees.new_paying_30d)}</ValeurAjustee>
                 <p className="mt-1 text-xs text-muted-foreground">Premier abonnement payant, ou retour</p>
               </CardContent>
             </Card>

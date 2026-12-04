@@ -3,6 +3,7 @@
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { statValueSize } from "@/components/shared/StatValue";
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
 
 /**
  * Bandeau de mesure : une rangée de relevés, à lire, jamais à cliquer.
@@ -105,16 +106,12 @@ export function StatStripItem({
       {children ? (
         <div className="mt-1">{children}</div>
       ) : (
-        <p
-          className={cn(
-            "mt-1 truncate font-semibold leading-tight tabular-nums",
-            statValueSize(value ?? ""),
-            valueTone
-          )}
+        <ValeurAjustee
+          className={cn("mt-1 font-semibold leading-tight", statValueSize(value ?? ""), valueTone)}
           title={value}
         >
           {value}
-        </p>
+        </ValeurAjustee>
       )}
     </div>
   );

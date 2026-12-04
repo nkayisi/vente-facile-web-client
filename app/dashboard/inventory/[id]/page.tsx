@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -634,32 +635,35 @@ export default function InventoryDetailPage() {
                 )}
               </div>
             )}
-            {/* Stats row */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            {/* Stats row. Cinq colonnes seulement quand la PAGE fait 768 px : sur la
+                fenêtre (`sm:`), une tablette en donnait cinq de 70 px, et les écarts
+                de valeur sortaient de leurs cases. */}
+            <div className="@container">
+            <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-5">
               <div className="flex items-center gap-3 bg-gray-50 rounded-lg p-3">
-                <div className="p-2 bg-gray-200 rounded-lg">
+                <div className="shrink-0 p-2 bg-gray-200 rounded-lg">
                   <Package className="h-4 w-4 text-gray-600" />
                 </div>
-                <div>
-                  <p className="text-xl font-bold leading-tight">{inventorySession.items_total}</p>
+                <div className="min-w-0 flex-1">
+                  <ValeurAjustee className="text-xl font-bold leading-tight">{inventorySession.items_total}</ValeurAjustee>
                   <p className="text-xs text-gray-500">Produits</p>
                 </div>
               </div>
               <div className="flex items-center gap-3 bg-blue-50 rounded-lg p-3">
-                <div className="p-2 bg-blue-200 rounded-lg">
+                <div className="shrink-0 p-2 bg-blue-200 rounded-lg">
                   <CheckCircle className="h-4 w-4 text-blue-600" />
                 </div>
-                <div>
-                  <p className="text-xl font-bold leading-tight text-blue-600">{inventorySession.items_counted}</p>
+                <div className="min-w-0 flex-1">
+                  <ValeurAjustee className="text-xl font-bold leading-tight text-blue-600">{inventorySession.items_counted}</ValeurAjustee>
                   <p className="text-xs text-gray-500">Comptés</p>
                 </div>
               </div>
               <div className="flex items-center gap-3 bg-orange-50 rounded-lg p-3">
-                <div className="p-2 bg-orange-200 rounded-lg">
+                <div className="shrink-0 p-2 bg-orange-200 rounded-lg">
                   <AlertTriangle className="h-4 w-4 text-orange-600" />
                 </div>
-                <div>
-                  <p className="text-xl font-bold leading-tight text-orange-600">{inventorySession.items_with_difference}</p>
+                <div className="min-w-0 flex-1">
+                  <ValeurAjustee className="text-xl font-bold leading-tight text-orange-600">{inventorySession.items_with_difference}</ValeurAjustee>
                   <p className="text-xs text-gray-500">Écarts</p>
                 </div>
               </div>
@@ -673,14 +677,14 @@ export default function InventoryDetailPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="bg-green-100 rounded p-1">
-                    <p className="text-xs text-center text-green-600">
+                    <ValeurAjustee className="text-xs text-center text-green-600">
                       +{formatDecimal(counts.filter(c => c.is_counted && parseFloat(c.quantity_difference) > 0).reduce((sum, c) => sum + parseFloat(c.quantity_difference), 0))}
-                    </p>
+                    </ValeurAjustee>
                   </div>
                   <div className="bg-red-100 rounded p-1">
-                    <p className="text-xs text-center text-red-600">
+                    <ValeurAjustee className="text-xs text-center text-red-600">
                       {formatDecimal(counts.filter(c => c.is_counted && parseFloat(c.quantity_difference) < 0).reduce((sum, c) => sum + parseFloat(c.quantity_difference), 0))}
-                    </p>
+                    </ValeurAjustee>
                   </div>
                 </div>
               </div>
@@ -694,17 +698,18 @@ export default function InventoryDetailPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="bg-green-100 rounded p-1">
-                    <p className="text-xs text-center text-green-600">
+                    <ValeurAjustee className="text-xs text-center text-green-600">
                       +{formatPrice(counts.filter(c => c.is_counted && parseFloat(c.difference_value) > 0).reduce((sum, c) => sum + parseFloat(c.difference_value), 0))}
-                    </p>
+                    </ValeurAjustee>
                   </div>
                   <div className="bg-red-100 rounded p-1">
-                    <p className="text-xs text-center text-red-600">
+                    <ValeurAjustee className="text-xs text-center text-red-600">
                       {formatPrice(counts.filter(c => c.is_counted && parseFloat(c.difference_value) < 0).reduce((sum, c) => sum + parseFloat(c.difference_value), 0))}
-                    </p>
+                    </ValeurAjustee>
                   </div>
                 </div>
               </div>
+            </div>
             </div>
           </CardContent>
         </Card>
@@ -1056,7 +1061,7 @@ export default function InventoryDetailPage() {
                       <Plus className="h-4 w-4 text-green-600" />
                       <span className="text-sm font-medium text-green-800">Surplus</span>
                     </div>
-                    <p className="text-lg font-bold text-green-600">+{formatPrice(positiveValue)}</p>
+                    <ValeurAjustee className="text-lg font-bold text-green-600">+{formatPrice(positiveValue)}</ValeurAjustee>
                     <p className="text-xs text-green-700">{pluriel(positiveCount, "produit", "produits")} en plus</p>
                   </div>
 
@@ -1066,7 +1071,7 @@ export default function InventoryDetailPage() {
                       <Minus className="h-4 w-4 text-red-600" />
                       <span className="text-sm font-medium text-red-800">Manquant</span>
                     </div>
-                    <p className="text-lg font-bold text-red-600">{formatPrice(negativeValue)}</p>
+                    <ValeurAjustee className="text-lg font-bold text-red-600">{formatPrice(negativeValue)}</ValeurAjustee>
                     <p className="text-xs text-red-700">{pluriel(negativeCount, "produit", "produits")} en moins</p>
                   </div>
                 </div>
@@ -1074,9 +1079,9 @@ export default function InventoryDetailPage() {
                 {/* Écart net */}
                 <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-center">
                   <p className="text-sm text-gray-600">Écart net en valeur</p>
-                  <p className={`text-xl font-bold ${parseFloat(inventorySession.total_difference_value) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                  <ValeurAjustee className={`text-xl font-bold ${parseFloat(inventorySession.total_difference_value) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                     {parseFloat(inventorySession.total_difference_value) >= 0 ? '+' : ''}{formatPrice(inventorySession.total_difference_value)}
-                  </p>
+                  </ValeurAjustee>
                 </div>
               </div>
             );
@@ -1131,7 +1136,7 @@ export default function InventoryDetailPage() {
                         <Plus className="h-4 w-4 text-green-600" />
                         <span className="text-sm font-medium text-green-800">Qté surplus</span>
                       </div>
-                      <p className="text-lg font-bold text-green-600">+{formatDecimal(positiveQty)}</p>
+                      <ValeurAjustee className="text-lg font-bold text-green-600">+{formatDecimal(positiveQty)}</ValeurAjustee>
                     </div>
 
                     {/* Quantité en moins */}
@@ -1140,7 +1145,7 @@ export default function InventoryDetailPage() {
                         <Minus className="h-4 w-4 text-red-600" />
                         <span className="text-sm font-medium text-red-800">Qté manquant</span>
                       </div>
-                      <p className="text-lg font-bold text-red-600">{formatDecimal(negativeQty)}</p>
+                      <ValeurAjustee className="text-lg font-bold text-red-600">{formatDecimal(negativeQty)}</ValeurAjustee>
                     </div>
 
                     {/* Valeur en plus */}
@@ -1149,7 +1154,7 @@ export default function InventoryDetailPage() {
                         <CircleDollarSign className="h-4 w-4 text-green-600" />
                         <span className="text-sm font-medium text-green-800">Valeur surplus</span>
                       </div>
-                      <p className="text-lg font-bold text-green-600">+{formatPrice(positiveValue)}</p>
+                      <ValeurAjustee className="text-lg font-bold text-green-600">+{formatPrice(positiveValue)}</ValeurAjustee>
                     </div>
 
                     {/* Valeur en moins */}
@@ -1158,7 +1163,7 @@ export default function InventoryDetailPage() {
                         <CircleDollarSign className="h-4 w-4 text-red-600" />
                         <span className="text-sm font-medium text-red-800">Valeur manquant</span>
                       </div>
-                      <p className="text-lg font-bold text-red-600">{formatPrice(negativeValue)}</p>
+                      <ValeurAjustee className="text-lg font-bold text-red-600">{formatPrice(negativeValue)}</ValeurAjustee>
                     </div>
                   </div>
                 </div>

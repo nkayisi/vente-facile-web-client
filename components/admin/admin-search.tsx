@@ -121,7 +121,7 @@ export function AdminSearch() {
       </Button>
 
       <Dialog open={ouvert} onOpenChange={setOuvert}>
-        <DialogContent className="overflow-hidden p-0 sm:max-w-lg">
+        <DialogContent defilement="propre" className="overflow-hidden p-0 max-sm:pt-6 sm:max-w-lg">
           <DialogTitle className="sr-only">Recherche globale</DialogTitle>
           <DialogDescription className="sr-only">
             Cherchez un établissement, un compte ou un paiement par son nom, son courriel, son téléphone ou sa référence.

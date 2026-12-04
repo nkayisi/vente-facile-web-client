@@ -2,13 +2,15 @@
  * Un relevé du tableau de bord : un libellé, une valeur, son évolution.
  *
  * ⚠ Un montant s'écrit EN ENTIER (jamais « 2,3 M ») et une devise par ligne :
- * quand la place manque, c'est la taille du texte qui cède (`statValueSize`),
+ * quand la place manque, c'est la taille du texte qui cède (`statValueSize`
+ * pour le corps de départ, puis `ValeurAjustee`, qui MESURE la tuile),
  * jamais le nombre de chiffres.
  */
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { statValueSize } from "@/components/shared/StatValue";
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -52,7 +54,9 @@ export function TuileKpi({
           <div className="space-y-1">
             {lignes.map((l) => (
               <div key={l.cle} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className={cn("font-semibold tabular-nums tracking-tight", statValueSize(l.valeur))}>{l.valeur}</span>
+                <ValeurAjustee className={cn("font-semibold tracking-tight", statValueSize(l.valeur))} title={l.valeur}>
+                  {l.valeur}
+                </ValeurAjustee>
                 {l.evolution}
               </div>
             ))}
@@ -63,11 +67,13 @@ export function TuileKpi({
         )
       ) : (
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className={cn("font-semibold tabular-nums tracking-tight", statValueSize(valeur ?? "-"))}>{valeur ?? "-"}</span>
+          <ValeurAjustee className={cn("font-semibold tracking-tight", statValueSize(valeur ?? "-"))} title={valeur}>
+            {valeur ?? "-"}
+          </ValeurAjustee>
           {evolution}
         </div>
       )}
-      {aide && <p className="text-xs text-muted-foreground">{aide}</p>}
+      {aide && <p className="text-xs text-pretty text-muted-foreground">{aide}</p>}
     </Card>
   );
 }

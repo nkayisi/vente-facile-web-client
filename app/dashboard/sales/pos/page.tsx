@@ -2833,7 +2833,7 @@ export default function POSPage() {
           setLoyaltyToUse(0);
         }
       }}>
-        <DialogContent className="sm:max-w-lg max-h-[90vh] flex flex-col">
+        <DialogContent defilement="propre" className="sm:max-w-lg max-h-[90vh] flex flex-col">
           {venteTerminee ? (
             <VenteEnregistree
               vente={venteTerminee}

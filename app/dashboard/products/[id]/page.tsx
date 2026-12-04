@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 import { formatPrice, formatDecimal } from "@/lib/format";
@@ -305,33 +306,33 @@ export default function ProductDetailPage() {
                     d'oeil, au lieu d'être empilés à des tailles différentes. */}
                 <div className="mt-auto flex flex-wrap gap-x-10 gap-y-3 border-t pt-4">
                   {product.selling_mode !== "wholesale_only" && (
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-xs uppercase tracking-wide text-gray-500">
                         {isPackaged ? `Prix / ${retailWord}` : "Prix de vente"}
                       </p>
-                      <p className="text-2xl font-bold text-orange-600">
+                      <ValeurAjustee className="text-2xl font-bold text-orange-600">
                         {formatPrice(product.selling_price)}
-                      </p>
+                      </ValeurAjustee>
                     </div>
                   )}
                   {isPackaged && product.wholesale_price && (
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-xs uppercase tracking-wide text-gray-500">
                         Prix / {packageWord}
                       </p>
-                      <p className="text-2xl font-bold text-orange-600">
+                      <ValeurAjustee className="text-2xl font-bold text-orange-600">
                         {formatPrice(product.wholesale_price)}
-                      </p>
+                      </ValeurAjustee>
                     </div>
                   )}
                   {!isPackaged && product.wholesale_price && (
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-xs uppercase tracking-wide text-gray-500">
                         Prix de gros
                       </p>
-                      <p className="text-2xl font-bold text-gray-700">
+                      <ValeurAjustee className="text-2xl font-bold text-gray-700">
                         {formatPrice(product.wholesale_price)}
-                      </p>
+                      </ValeurAjustee>
                     </div>
                   )}
                 </div>

@@ -270,6 +270,7 @@ export default function AdminPlansPage() {
           )}
           <DialogContent
             showCloseButton
+            defilement="propre"
             className="flex max-h-[82vh] w-[calc(100%-1.5rem)] max-w-2xl flex-col gap-0 overflow-hidden sm:max-w-2xl"
           >
             <DialogHeader className="shrink-0 space-y-0.5 border-b border-border/60 py-3 pr-12 text-left">

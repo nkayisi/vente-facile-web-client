@@ -14,6 +14,7 @@
 import { useSession } from "next-auth/react";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -190,9 +191,9 @@ export default function AdminDashboardPage() {
             <Card className="h-full border transition-colors hover:bg-muted/40">
               <CardContent>
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="text-sm text-muted-foreground">{card.title}</p>
-                    <p className="text-2xl font-semibold mt-1 break-words">{card.value}</p>
+                    <ValeurAjustee className="text-2xl font-semibold mt-1">{card.value}</ValeurAjustee>
                     <p className="text-xs text-muted-foreground mt-1">{card.sub}</p>
                   </div>
                   <card.icon className="h-5 w-5 shrink-0 text-primary" />
@@ -246,7 +247,7 @@ export default function AdminDashboardPage() {
                 {stats.revenue_by_currency.map((r) => (
                   <div key={r.currency} className="py-3">
                     <p className="text-xs uppercase tracking-wide text-muted-foreground">{r.currency}</p>
-                    <p className="text-lg font-semibold">{montant(r.total, r.currency)}</p>
+                    <ValeurAjustee className="text-lg font-semibold">{montant(r.total, r.currency)}</ValeurAjustee>
                     <p className="text-xs text-muted-foreground">Ce mois : {montant(r.this_month, r.currency)}</p>
                   </div>
                 ))}

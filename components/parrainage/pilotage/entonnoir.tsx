@@ -62,9 +62,11 @@ export function Entonnoir({ donnees, chargement }: { donnees: EntonnoirPilotage 
             </ol>
             <dl className="grid grid-cols-2 gap-2 border-t pt-3 text-xs">
               {autres.map((a) => (
-                <div key={a.libelle} className="flex items-center justify-between rounded-md bg-muted/40 px-2 py-1.5">
-                  <dt className="text-muted-foreground">{a.libelle}</dt>
-                  <dd className="font-semibold tabular-nums">{a.n}</dd>
+                // Le libellé passe à la ligne, le nombre ne bouge pas : à 87 px de
+                // case, « Perdues » poussait le chiffre hors du cadre.
+                <div key={a.libelle} className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2 py-1.5">
+                  <dt className="min-w-0 leading-tight text-muted-foreground">{a.libelle}</dt>
+                  <dd className="shrink-0 font-semibold tabular-nums">{a.n}</dd>
                 </div>
               ))}
             </dl>

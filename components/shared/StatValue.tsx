@@ -1,5 +1,6 @@
 "use client";
 
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
 import { cn } from "@/lib/utils";
 
 interface StatValueProps {
@@ -42,28 +43,20 @@ export function statValueSize(value: string): string {
 }
 
 /**
- * Valeur d'une carte de statistique, affichée en entier.
+ * Valeur d'une carte de statistique, affichée EN ENTIER.
  *
- * `truncate` reste posé en tout dernier recours, pour un libellé exotique que
- * même le plus petit palier ne ferait pas tenir ; sur un montant, l'échelle
- * ci-dessus s'en charge avant. Le `title` porte la valeur complète dans tous
- * les cas, de sorte qu'un survol la restitue si elle venait à être coupée.
+ * `statValueSize` donne le corps de DÉPART (une valeur courte reste grande) ;
+ * `ValeurAjustee` le réduit ensuite à la largeur réelle de la carte. Le
+ * `truncate` d'autrefois coupait « 150 163 646 » en « 150 163… » sur un
+ * téléphone : un montant rogné est un montant faux.
  */
 export function StatValue({ value, className, color }: StatValueProps) {
   return (
-    <div
-      className={cn(
-        // `text-base` figurait ici après la classe de taille : twMerge gardant
-        // la dernière classe d'un même groupe, toute la réduction progressive
-        // était annulée et chaque montant s'affichait en petit.
-        "font-bold truncate tabular-nums",
-        statValueSize(value),
-        color,
-        className
-      )}
+    <ValeurAjustee
+      className={cn("font-bold", statValueSize(value), color, className)}
       title={value}
     >
       {value}
-    </div>
+    </ValeurAjustee>
   );
 }

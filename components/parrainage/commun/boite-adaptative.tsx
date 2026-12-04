@@ -5,31 +5,21 @@
  * téléphone (pleine largeur, coins hauts arrondis, montée depuis le bas, zone
  * sûre respectée).
  *
- * ┌──────────────────────────────────────────────────────────────────────────┐
- * │ UN SEUL DIALOGUE, DEUX FORMES, PAR LES CLASSES `max-sm:`.                │
- * │                                                                          │
- * │ Aucun hook de largeur : la forme ne saute pas au premier rendu, et le    │
- * │ rendu serveur est le bon. La boîte est une colonne : un en-tête, un     │
- * │ corps qui DÉFILE, un pied FIXE qui porte les boutons (le bouton qui      │
- * │ valide reste sous le pouce pendant la saisie).                           │
- * └──────────────────────────────────────────────────────────────────────────┘
+ * La forme de feuille du bas et sa poignée viennent désormais de
+ * `DialogContent` lui-même (`components/ui/feuille-du-bas.tsx`), pour TOUTES
+ * les boîtes du back-office. Ce qui reste propre à celle-ci : une colonne avec
+ * un en-tête, un corps qui DÉFILE et un pied FIXE qui porte les boutons (le
+ * bouton qui valide reste sous le pouce pendant la saisie).
  */
 import { DialogContent } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
-const FORME =
-  "flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl " +
-  // Téléphone : une feuille du bas.
-  "max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:w-full max-sm:max-w-full max-sm:max-h-[92dvh] " +
-  "max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:border-b-0 " +
-  "max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=closed]:slide-out-to-bottom " +
-  "max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:zoom-out-100";
+// `max-sm:pt-3` : la marge haute que la poignée occupe sur un téléphone.
+const FORME = "flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 max-sm:pt-3 sm:max-w-2xl";
 
 export function ContenuAdaptatif({ className, children, ...props }: React.ComponentProps<typeof DialogContent>) {
   return (
-    <DialogContent className={cn(FORME, className)} {...props}>
-      {/* La poignée d'une feuille du bas : elle dit qu'on est dans une feuille. */}
-      <div aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden" />
+    <DialogContent defilement="propre" className={cn(FORME, className)} {...props}>
       {children}
     </DialogContent>
   );

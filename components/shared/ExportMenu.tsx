@@ -5,6 +5,7 @@ import { Download, FileSpreadsheet, FileText, FileType2, Loader2 } from "lucide-
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { IconeAnimee } from "@/components/ui/icone-animee";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -91,11 +92,9 @@ export function ExportMenu({
           disabled={disabled || isBusy}
           title={disabled ? disabledReason : undefined}
         >
-          {isBusy ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Download className="h-4 w-4" />
-          )}
+          <IconeAnimee cle={isBusy ? "attente" : "repos"}>
+            {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          </IconeAnimee>
           {label}
         </Button>
       </DropdownMenuTrigger>
@@ -123,11 +122,13 @@ export function ExportMenu({
                 void handleExport(target, "pdf");
               }}
             >
-              {pending === `${target.key}:pdf` ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <FileText className="h-4 w-4" />
-              )}
+              <IconeAnimee cle={pending === `${target.key}:pdf` ? "attente" : "repos"}>
+                {pending === `${target.key}:pdf` ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FileText className="h-4 w-4" />
+                )}
+              </IconeAnimee>
               Exporter en PDF
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -137,11 +138,13 @@ export function ExportMenu({
                 void handleExport(target, "xlsx");
               }}
             >
-              {pending === `${target.key}:xlsx` ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <FileSpreadsheet className="h-4 w-4" />
-              )}
+              <IconeAnimee cle={pending === `${target.key}:xlsx` ? "attente" : "repos"}>
+                {pending === `${target.key}:xlsx` ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="h-4 w-4" />
+                )}
+              </IconeAnimee>
               Exporter en Excel
             </DropdownMenuItem>
             {/* Le CSV s'ouvre partout, y compris dans un tableur libre ou sur
@@ -154,11 +157,13 @@ export function ExportMenu({
                 void handleExport(target, "csv");
               }}
             >
-              {pending === `${target.key}:csv` ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <FileType2 className="h-4 w-4" />
-              )}
+              <IconeAnimee cle={pending === `${target.key}:csv` ? "attente" : "repos"}>
+                {pending === `${target.key}:csv` ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FileType2 className="h-4 w-4" />
+                )}
+              </IconeAnimee>
               Exporter en CSV
             </DropdownMenuItem>
           </div>

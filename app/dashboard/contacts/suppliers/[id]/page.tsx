@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -176,14 +177,14 @@ export default function SupplierDetailPage() {
         <Card className="p-0">
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-orange-100 rounded-lg">
+              <div className="shrink-0 p-2 bg-orange-100 rounded-lg">
                 <Wallet className="h-5 w-5 text-orange-600" />
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <p className="text-xs text-gray-500">Solde</p>
-                <p className={`text-lg font-bold ${balance > 0 ? "text-orange-600" : "text-green-600"}`}>
+                <ValeurAjustee className={`text-lg font-bold ${balance > 0 ? "text-orange-600" : "text-green-600"}`}>
                   {formatPrice(balance)}
-                </p>
+                </ValeurAjustee>
               </div>
             </div>
           </CardContent>
@@ -192,12 +193,12 @@ export default function SupplierDetailPage() {
         <Card className="p-0">
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-green-100 rounded-lg">
+              <div className="shrink-0 p-2 bg-green-100 rounded-lg">
                 <ShoppingBag className="h-5 w-5 text-green-600" />
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <p className="text-xs text-gray-500">Total achats</p>
-                <p className="text-lg font-bold">{formatPrice(totalPurchases)}</p>
+                <ValeurAjustee className="text-lg font-bold">{formatPrice(totalPurchases)}</ValeurAjustee>
               </div>
             </div>
           </CardContent>
@@ -206,12 +207,12 @@ export default function SupplierDetailPage() {
         <Card className="p-0">
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-purple-100 rounded-lg">
+              <div className="shrink-0 p-2 bg-purple-100 rounded-lg">
                 <Package className="h-5 w-5 text-purple-600" />
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <p className="text-xs text-gray-500">Produits</p>
-                <p className="text-lg font-bold">{supplier.products?.length || 0}</p>
+                <ValeurAjustee className="text-lg font-bold">{supplier.products?.length || 0}</ValeurAjustee>
               </div>
             </div>
           </CardContent>

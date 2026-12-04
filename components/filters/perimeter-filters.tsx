@@ -81,6 +81,7 @@ export function PerimeterFilters({
   withWarehouse = true,
   mode = "liste",
   className,
+  champClassName = "max-w-max",
 }: {
   value: PerimeterValue;
   onChange: (v: PerimeterValue) => void;
@@ -103,6 +104,12 @@ export function PerimeterFilters({
    */
   mode?: "liste" | "journee";
   className?: string;
+  /**
+   * La largeur de chaque champ. Par défaut, celle de son libellé ; dans une
+   * `BarreDeFiltres`, la cellule entière (`w-full`), avec `className="contents"`
+   * pour que les deux champs deviennent des cellules de la grille.
+   */
+  champClassName?: string;
 }) {
   const { data: session } = useSession();
   const { organization } = useOrganization();
@@ -162,7 +169,7 @@ export function PerimeterFilters({
           emptyLabel={perimetre.defaultWarehouseLabel}
           placeholder="Entrepôt"
           searchPlaceholder="Rechercher un entrepôt..."
-          className="max-w-max"
+          className={champClassName}
           disabled={!pret}
         />
         </div>
@@ -205,7 +212,7 @@ export function PerimeterFilters({
           emptyLabel={libelleUtilisateur}
           placeholder="Utilisateur"
           searchPlaceholder="Rechercher un utilisateur..."
-          className="max-w-max"
+          className={champClassName}
           disabled={!pret}
         />
         </div>

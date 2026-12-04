@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -107,6 +108,20 @@ function arrondiCagnotte(value: number): number {
   return Math.floor(value * 100) / 100;
 }
 
+/**
+ * La carte du solde : une dette (rouge), une avance (bleu) ou rien à signaler
+ * (vert). Le montant s'écrit sans signe : la couleur et le libellé disent le sens.
+ */
+function situationDuSolde(balance: number) {
+  if (balance > 0) {
+    return { fond: "bg-red-100", texte: "text-red-600", libelle: "Dette du client" };
+  }
+  if (balance < 0) {
+    return { fond: "bg-blue-100", texte: "text-blue-600", libelle: "Avance du client" };
+  }
+  return { fond: "bg-green-100", texte: "text-green-600", libelle: "Situation" };
+}
+
 export default function CustomerDetailPage() {
   const { data: session } = useSession();
   const router = useRouter();
@@ -161,6 +176,7 @@ export default function CustomerDetailPage() {
   // Dérivations du solde, calculées AVANT les gestionnaires qui les capturent
   // et avant les `return` anticipés (chargement, client introuvable).
   const balance = parseFloat(customer?.current_balance ?? "0") || 0;
+  const situation = situationDuSolde(balance);
   // Dette RÉELLE, devise par devise. `current_balance` n'en est que la somme
   // convertie en devise principale : on n'affiche jamais un total qui mélange
   // 50 USD et 40 000 CDF sans le dire.
@@ -789,16 +805,14 @@ export default function CustomerDetailPage() {
         <Card className="p-0">
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className={`p-2 rounded-lg ${balance > 0 ? "bg-red-100" : balance < 0 ? "bg-blue-100" : "bg-green-100"}`}>
-                <Wallet className={`h-5 w-5 ${balance > 0 ? "text-red-600" : balance < 0 ? "text-blue-600" : "text-green-600"}`} />
+              <div className={`shrink-0 p-2 rounded-lg ${situation.fond}`}>
+                <Wallet className={`h-5 w-5 ${situation.texte}`} />
               </div>
-              <div>
-                <p className="text-xs text-gray-500">
-                  {balance > 0 ? "Dette du client" : balance < 0 ? "Avance du client" : "Situation"}
-                </p>
-                <p className={`text-lg font-bold ${balance > 0 ? "text-red-600" : balance < 0 ? "text-blue-600" : "text-green-600"}`}>
-                  {balance > 0 ? formatPrice(balance) : balance < 0 ? formatPrice(Math.abs(balance)) : "Aucune dette"}
-                </p>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-gray-500">{situation.libelle}</p>
+                <ValeurAjustee className={`text-lg font-bold ${situation.texte}`}>
+                  {balance === 0 ? "Aucune dette" : formatPrice(Math.abs(balance))}
+                </ValeurAjustee>
               </div>
             </div>
           </CardContent>
@@ -807,14 +821,14 @@ export default function CustomerDetailPage() {
         <Card className="p-0">
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-orange-100 rounded-lg">
+              <div className="shrink-0 p-2 bg-orange-100 rounded-lg">
                 <CreditCard className="h-5 w-5 text-orange-600" />
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <p className="text-xs text-gray-500">Limite de crédit autorisée</p>
-                <p className="text-lg font-bold">
+                <ValeurAjustee className="text-lg font-bold">
                   {creditLimit > 0 ? formatPrice(creditLimit) : "Non définie"}
-                </p>
+                </ValeurAjustee>
                 {creditLimit > 0 && (
                   <p className="text-xs text-gray-400">
                     Encore {formatPrice(Math.max(0, availableCredit))} disponible
@@ -828,12 +842,12 @@ export default function CustomerDetailPage() {
         <Card className="p-0">
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-green-100 rounded-lg">
+              <div className="shrink-0 p-2 bg-green-100 rounded-lg">
                 <TrendingUp className="h-5 w-5 text-green-600" />
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <p className="text-xs text-gray-500">Total des achats</p>
-                <p className="text-lg font-bold">{formatPrice(totalPurchases)}</p>
+                <ValeurAjustee className="text-lg font-bold">{formatPrice(totalPurchases)}</ValeurAjustee>
               </div>
             </div>
           </CardContent>
@@ -842,12 +856,12 @@ export default function CustomerDetailPage() {
         <Card className="p-0">
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-purple-100 rounded-lg">
+              <div className="shrink-0 p-2 bg-purple-100 rounded-lg">
                 <ShoppingCart className="h-5 w-5 text-purple-600" />
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <p className="text-xs text-gray-500">Ventes récentes</p>
-                <p className="text-lg font-bold">{customer.recent_sales?.length || 0}</p>
+                <ValeurAjustee className="text-lg font-bold">{customer.recent_sales?.length || 0}</ValeurAjustee>
               </div>
             </div>
           </CardContent>
@@ -1326,11 +1340,11 @@ export default function CustomerDetailPage() {
             <div className="grid grid-cols-2 gap-3 text-center">
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
                 <p className="text-xs uppercase tracking-wider text-amber-600">Cagnotte disponible</p>
-                <p className="text-xl font-bold text-amber-800">{formatPrice(availableLoyalty)}</p>
+                <ValeurAjustee className="text-xl font-bold text-amber-800">{formatPrice(availableLoyalty)}</ValeurAjustee>
               </div>
               <div className="rounded-xl border border-red-200 bg-red-50 p-3">
                 <p className="text-xs uppercase tracking-wider text-red-600">Dette en {defaultCurrency.code}</p>
-                <p className="text-xl font-bold text-red-700">{formatPrice(primaryDebt)}</p>
+                <ValeurAjustee className="text-xl font-bold text-red-700">{formatPrice(primaryDebt)}</ValeurAjustee>
               </div>
             </div>
 
@@ -1399,7 +1413,7 @@ export default function CustomerDetailPage() {
           if (!open) closeInvoicePaymentDialog();
         }}
       >
-        <DialogContent className="sm:max-w-lg max-h-[90vh] flex flex-col">
+        <DialogContent defilement="propre" className="sm:max-w-lg max-h-[90vh] flex flex-col">
           <DialogHeader className="flex-shrink-0">
             <DialogTitle className="flex items-center gap-2">
               <Receipt className="h-5 w-5 text-orange-500" />

@@ -13,7 +13,6 @@ import {
   Receipt,
   ArrowRightLeft,
   Calendar,
-  Search,
   MoreHorizontal,
   XCircle,
   Loader2,
@@ -86,6 +85,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { PerimeterFilters, type PerimeterValue } from "@/components/filters/perimeter-filters";
+import { BarreDeFiltres, FiltreDate, FiltreRecherche } from "@/components/filters/barre-de-filtres";
 import { usePerimeter } from "@/hooks/use-perimeter";
 
 
@@ -513,30 +513,28 @@ export default function CashbookPage() {
       </StatStrip>
 
       {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-          <Input
-            placeholder="Rechercher..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9"
-          />
-        </div>
-        <PerimeterFilters value={perimeterValue} onChange={setPerimeter} />
-
+      <BarreDeFiltres>
+        <FiltreRecherche value={searchQuery} onChange={setSearchQuery} />
+        <FiltreDate libelle="Du" value={dateFrom} onChange={setDateFrom} max={dateTo} />
+        <FiltreDate libelle="Au" value={dateTo} onChange={setDateTo} min={dateFrom} />
+        <PerimeterFilters
+          value={perimeterValue}
+          onChange={setPerimeter}
+          className="contents"
+          champClassName="w-full"
+        />
         <Select value={directionFilter} onValueChange={setDirectionFilter}>
-          <SelectTrigger className="w-full sm:w-[160px]">
-            <SelectValue placeholder="Direction" />
+          <SelectTrigger className="w-full" aria-label="Sens">
+            <SelectValue placeholder="Sens" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Toutes</SelectItem>
+            <SelectItem value="all">Entrées/sorties</SelectItem>
             <SelectItem value="in">Entrées</SelectItem>
             <SelectItem value="out">Sorties</SelectItem>
           </SelectContent>
         </Select>
         <Select value={typeFilter} onValueChange={setTypeFilter}>
-          <SelectTrigger className="w-full sm:w-[200px]">
+          <SelectTrigger className="w-full" aria-label="Type">
             <SelectValue placeholder="Type" />
           </SelectTrigger>
           <SelectContent>
@@ -555,11 +553,8 @@ export default function CashbookPage() {
           </SelectContent>
         </Select>
         {orgCurrencies.length > 1 && (
-          <Select
-            value={currencyFilter}
-            onValueChange={setCurrencyFilter}
-          >
-            <SelectTrigger className="w-full sm:w-[140px]">
+          <Select value={currencyFilter} onValueChange={setCurrencyFilter}>
+            <SelectTrigger className="w-full" aria-label="Devise">
               <SelectValue placeholder="Devise" />
             </SelectTrigger>
             <SelectContent>
@@ -572,21 +567,7 @@ export default function CashbookPage() {
             </SelectContent>
           </Select>
         )}
-        <Input
-          type="date"
-          value={dateFrom}
-          onChange={(e) => setDateFrom(e.target.value)}
-          className="w-full sm:w-[150px]"
-          placeholder="Du"
-        />
-        <Input
-          type="date"
-          value={dateTo}
-          onChange={(e) => setDateTo(e.target.value)}
-          className="w-full sm:w-[150px]"
-          placeholder="Au"
-        />
-      </div>
+      </BarreDeFiltres>
 
       {/* Movements Table */}
       <Card className="gap-2.5">
