@@ -47,6 +47,10 @@ const DASHBOARD_ROUTE_RULES: RouteRule[] = [
   // vides sans savoir pourquoi.
   { prefix: "/dashboard/purchases", permission: "purchases.view" },
   { prefix: "/dashboard/cashbook", permission: "cashbook.view" },
+  // Les rapports de caisse exigent leur propre droit, celui que le serveur
+  // oppose à `daily-report`, au bilan et au document : sans lui, un caissier
+  // ouvrait la page et lisait quatre refus.
+  { prefix: "/dashboard/cashbook/reports", permission: "cashbook.view_reports" },
   { prefix: "/dashboard/reports", permission: "reports.view" },
   {
     prefix: "/dashboard/contacts",

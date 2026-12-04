@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import {
@@ -9,11 +9,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
-  Printer,
   CalendarDays,
   CalendarRange,
   CalendarClock,
   Wallet,
+  Scale,
   TrendingUp,
   TrendingDown,
   ArrowRightLeft,
@@ -37,10 +37,24 @@ import {
   AnnualReport,
   CustomReport,
   CurrencyReportRow,
+  type CashMovement,
 } from "@/actions/cashbook.actions";
 import { ExportMenu, type ExportTarget } from "@/components/shared/ExportMenu";
 import type { ExportFormat } from "@/lib/export/fetch-export";
 import { exportCashReport } from "@/actions/cashbook.actions";
+import { BilanDeCaisseDialog } from "@/components/cashbook/rapports/bilan-de-caisse-dialog";
+import { TableauParDevise } from "@/components/cashbook/rapports/tableau-par-devise";
+import {
+  cellulesDeLaPeriode,
+  cellulesDuMouvement,
+  decalerJour,
+  devisesDuRapport,
+  jourLocal,
+  ongletAvecBilan,
+  premierDuMois,
+  VUES_BILAN,
+  type PeriodePivotee,
+} from "@/lib/cashbook/rapport-caisse";
 
 /** Les quatre onglets, dans les mots qu'ils portent à l'écran. */
 const LIBELLES_RAPPORT: Record<string, string> = {
@@ -56,14 +70,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
   Tabs,
   TabsContent,
   TabsList,
@@ -71,7 +77,52 @@ import {
 } from "@/components/ui/tabs";
 import { DataPagination } from "@/components/shared/DataPagination";
 import { useOrganization } from "@/components/auth/organization-checker";
+import { ValeurAjustee } from "@/components/shared/ValeurAjustee";
+import { cn } from "@/lib/utils";
 
+
+/**
+ * Une flèche de navigation fait 36 px ; sa cible en fait 40, par un
+ * pseudo-élément. Les deux flèches sont à 8 px au moins de leur voisin : les
+ * cibles ne se recouvrent pas.
+ */
+const CIBLE_40 = "relative after:absolute after:-inset-0.5";
+
+/**
+ * Un rapport d'onglet : la roue tant qu'aucun n'est arrivé, puis le rapport.
+ *
+ * Pendant le chargement d'un autre jour ou d'un autre mois, le rapport d'avant
+ * reste, en sourdine. Le remplacer par un sablier repliait la page à 128 px
+ * puis la redéployait, à chaque clic sur une flèche.
+ */
+function RapportCharge<T>({
+  rapport,
+  chargement,
+  children,
+}: {
+  rapport: T | null;
+  chargement: boolean;
+  children: (rapport: T) => React.ReactNode;
+}) {
+  if (rapport) {
+    return (
+      <div
+        aria-busy={chargement}
+        className={cn("space-y-4 transition-opacity duration-200", chargement && "opacity-60")}
+      >
+        {children(rapport)}
+      </div>
+    );
+  }
+  if (chargement) {
+    return (
+      <div className="flex items-center justify-center h-32">
+        <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+      </div>
+    );
+  }
+  return null;
+}
 
 const MONTH_NAMES = [
   "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
@@ -92,18 +143,6 @@ export default function CashbookReportsPage() {
     const c = orgCurrencies.find((x) => x.currency_code === code);
     return c ? c.currency_decimal_places : (defaultCurrency.decimal_places ?? 2);
   };
-  const symbolOf = (code: string) =>
-    orgCurrencies.find((x) => x.currency_code === code)?.currency_symbol ||
-    (code === defaultCurrency.code ? defaultCurrency.symbol : code);
-  const money = (amount: string | number, code: string) => {
-    const n = typeof amount === "string" ? parseFloat(amount) : amount;
-    const value = isNaN(n) ? 0 : n;
-    return `${new Intl.NumberFormat("fr-CD", {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: decimalsOf(code),
-    }).format(value)} ${symbolOf(code)}`;
-  };
-
   // Montant SANS symbole (le code de devise sert de label → pas de doublon).
   const amountOnly = (amount: string | number, code: string) => {
     const n = typeof amount === "string" ? parseFloat(amount) : amount;
@@ -134,7 +173,9 @@ export default function CashbookReportsPage() {
       </CardHeader>
       <CardContent className="pt-0">
         {!rows || rows.length === 0 ? (
-          <div className="text-lg font-bold">{amountOnly(0, defaultCurrency.code)} {defaultCurrency.code}</div>
+          <ValeurAjustee className="text-lg font-bold">
+            {amountOnly(0, defaultCurrency.code)} {defaultCurrency.code}
+          </ValeurAjustee>
         ) : (
           <div className="space-y-1">
             {rows.map((r) => {
@@ -142,10 +183,16 @@ export default function CashbookReportsPage() {
               const cls = opts?.colorBySign
                 ? parseFloat(val) >= 0 ? "text-green-600" : "text-red-600"
                 : opts?.className ?? "";
+              const texte = `${sgn(val, opts?.sign ?? "")}${amountOnly(val, r.currency)}`;
+              // Le code de devise garde sa largeur ; le montant prend le reste
+              // de la rangée et y réduit son corps s'il le faut : sur un
+              // téléphone à deux colonnes, « +150 163 646 » sortait du cadre.
               return (
-                <div key={r.currency} className="flex items-baseline justify-between gap-2">
-                  <span className="text-xs font-medium text-gray-400">{r.currency}</span>
-                  <span className={`text-lg font-bold ${cls}`}>{sgn(val, opts?.sign ?? "")}{amountOnly(val, r.currency)}</span>
+                <div key={r.currency} className="flex items-baseline gap-2">
+                  <span className="shrink-0 text-xs font-medium text-gray-400">{r.currency}</span>
+                  <ValeurAjustee className={cn("flex-1 text-right text-lg font-bold", cls)} title={texte}>
+                    {texte}
+                  </ValeurAjustee>
                 </div>
               );
             })}
@@ -181,10 +228,9 @@ export default function CashbookReportsPage() {
     </div>
   );
 
-  // Daily report
-  const [selectedDate, setSelectedDate] = useState(
-    new Date().toISOString().split("T")[0]
-  );
+  // Daily report. Le jour LOCAL : `toISOString()` rendait la veille entre
+  // minuit et une heure du matin à Kinshasa.
+  const [selectedDate, setSelectedDate] = useState(() => jourLocal());
   const [dailyReport, setDailyReport] = useState<DailyReport | null>(null);
   const [dailyMovementsPage, setDailyMovementsPage] = useState(1);
 
@@ -198,15 +244,22 @@ export default function CashbookReportsPage() {
   const [annualReport, setAnnualReport] = useState<AnnualReport | null>(null);
 
   // Custom report
-  const [customDateFrom, setCustomDateFrom] = useState(
-    new Date(new Date().setDate(1)).toISOString().split("T")[0]
-  );
-  const [customDateTo, setCustomDateTo] = useState(
-    new Date().toISOString().split("T")[0]
-  );
+  const [customDateFrom, setCustomDateFrom] = useState(() => premierDuMois());
+  const [customDateTo, setCustomDateTo] = useState(() => jourLocal());
   const [customReport, setCustomReport] = useState<CustomReport | null>(null);
 
   const [activeTab, setActiveTab] = useState("daily");
+
+  /**
+   * Le numéro de la DERNIÈRE demande de rapport. Deux clics sur une flèche
+   * lancent deux requêtes : sans ce garde, la plus lente, revenue en dernier,
+   * remplaçait le rapport du jour affiché par celui du jour d'avant, sous la
+   * date nouvelle. Seule la réponse à la dernière demande est retenue.
+   */
+  const derniereDemande = useRef(0);
+
+  // La fenêtre « Bilan de caisse » : montée à l'ouverture seulement.
+  const [bilanOuvert, setBilanOuvert] = useState(false);
 
   // Les devises de l'organisation, elle-même fournie par le contexte
   // d'`OrganizationChecker` : la redemander ici retardait cet appel
@@ -231,62 +284,74 @@ export default function CashbookReportsPage() {
     }
   }, [organization, session?.accessToken, activeTab, selectedDate, selectedYear, selectedMonth, annualYear, customDateFrom, customDateTo, dailyMovementsPage]);
 
-  async function fetchDailyReport() {
+  /**
+   * Charge le rapport d'un onglet. Seule la réponse à la DERNIÈRE demande est
+   * retenue ; et un refus ne laisse pas le rapport d'avant à l'écran, où il se
+   * lirait comme celui de la fenêtre affichée : il est retiré, et le refus dit.
+   */
+  async function chargerRapport<T>(
+    appel: (jeton: string, orgId: string) => Promise<{ success: boolean; data?: T; error?: string }>,
+    poser: (rapport: T | null) => void,
+    repli: string,
+  ) {
     if (!session?.accessToken || !organization) return;
+    const demande = ++derniereDemande.current;
     setIsLoading(true);
     try {
-      const res = await getDailyReport(session.accessToken, organization.id, selectedDate, dailyMovementsPage);
-      if (res.success && res.data) setDailyReport(res.data);
+      const res = await appel(session.accessToken, organization.id);
+      if (demande !== derniereDemande.current) return;
+      if (res.success && res.data) {
+        poser(res.data);
+      } else {
+        poser(null);
+        toast.error(res.error || repli);
+      }
     } catch {
-      toast.error("Erreur lors du chargement du rapport");
+      if (demande === derniereDemande.current) toast.error(repli);
     } finally {
-      setIsLoading(false);
+      if (demande === derniereDemande.current) setIsLoading(false);
     }
   }
 
-  async function fetchMonthlyReport() {
-    if (!session?.accessToken || !organization) return;
-    setIsLoading(true);
-    try {
-      const res = await getMonthlyReport(session.accessToken, organization.id, selectedYear, selectedMonth);
-      if (res.success && res.data) setMonthlyReport(res.data);
-    } catch {
-      toast.error("Erreur lors du chargement du rapport");
-    } finally {
-      setIsLoading(false);
-    }
-  }
+  const fetchDailyReport = () =>
+    chargerRapport(
+      (jeton, orgId) => getDailyReport(jeton, orgId, selectedDate, dailyMovementsPage),
+      setDailyReport,
+      "Erreur lors du chargement du rapport",
+    );
 
-  async function fetchAnnualReport() {
-    if (!session?.accessToken || !organization) return;
-    setIsLoading(true);
-    try {
-      const res = await getAnnualReport(session.accessToken, organization.id, annualYear);
-      if (res.success && res.data) setAnnualReport(res.data);
-    } catch {
-      toast.error("Erreur lors du chargement du rapport annuel");
-    } finally {
-      setIsLoading(false);
-    }
-  }
+  const fetchMonthlyReport = () =>
+    chargerRapport(
+      (jeton, orgId) => getMonthlyReport(jeton, orgId, selectedYear, selectedMonth),
+      setMonthlyReport,
+      "Erreur lors du chargement du rapport",
+    );
 
-  async function fetchCustomReport() {
-    if (!session?.accessToken || !organization) return;
-    setIsLoading(true);
-    try {
-      const res = await getCustomReport(session.accessToken, organization.id, customDateFrom, customDateTo);
-      if (res.success && res.data) setCustomReport(res.data);
-    } catch {
-      toast.error("Erreur lors du chargement du rapport personnalisé");
-    } finally {
-      setIsLoading(false);
-    }
+  const fetchAnnualReport = () =>
+    chargerRapport(
+      (jeton, orgId) => getAnnualReport(jeton, orgId, annualYear),
+      setAnnualReport,
+      "Erreur lors du chargement du rapport annuel",
+    );
+
+  const fetchCustomReport = () =>
+    chargerRapport(
+      (jeton, orgId) => getCustomReport(jeton, orgId, customDateFrom, customDateTo),
+      setCustomReport,
+      "Erreur lors du chargement du rapport personnalisé",
+    );
+
+  /**
+   * Changer de jour repart de la page 1 : la page 3 d'un jour qui n'en a
+   * qu'une rendait « Aucun mouvement ce jour » sous un titre qui en comptait.
+   */
+  function choisirJour(jour: string) {
+    setSelectedDate(jour);
+    setDailyMovementsPage(1);
   }
 
   function navigateDay(offset: number) {
-    const d = new Date(selectedDate);
-    d.setDate(d.getDate() + offset);
-    setSelectedDate(d.toISOString().split("T")[0]);
+    choisirJour(decalerJour(selectedDate, offset));
   }
 
   function navigateMonth(offset: number) {
@@ -298,19 +363,20 @@ export default function CashbookReportsPage() {
     setSelectedYear(y);
   }
 
+  // Une date seule se lit en heure LOCALE : `new Date("2026-10-03")` est minuit
+  // UTC, donc la veille à l'ouest de Greenwich.
+  function dateLocale(dateStr: string) {
+    const [a, m, j] = dateStr.slice(0, 10).split("-").map(Number);
+    return new Date(a, (m || 1) - 1, j || 1);
+  }
+
   function formatDayShort(dateStr: string) {
-    return new Date(dateStr).toLocaleDateString("fr-CD", {
+    return dateLocale(dateStr).toLocaleDateString("fr-CD", {
       day: "2-digit",
       month: "short",
     });
   }
 
-  function formatMonthShort(dateStr: string) {
-    return new Date(dateStr).toLocaleDateString("fr-CD", {
-      month: "short",
-      year: "numeric",
-    });
-  }
 
   /**
    * Les quatre rapports, fabriqués par le SERVEUR.
@@ -327,8 +393,10 @@ export default function CashbookReportsPage() {
    * │ document mentait sur son propre contenu.                          │
    * └──────────────────────────────────────────────────────────────────┘
    */
-  const cibleExport: ExportTarget[] = useMemo(() => {
-    const parametres: Record<string, string | undefined> =
+  // La fenêtre de l'onglet, telle que le serveur la lit : le rapport, le bilan
+  // et leurs documents partent des MÊMES paramètres.
+  const parametres = useMemo(
+    (): Record<string, string> =>
       activeTab === "daily"
         ? { scope: "daily", date: selectedDate }
         : activeTab === "monthly"
@@ -343,45 +411,128 @@ export default function CashbookReportsPage() {
                 scope: "custom",
                 date_from: customDateFrom,
                 date_to: customDateTo,
-              };
+              },
+    [activeTab, selectedDate, selectedYear, selectedMonth, annualYear, customDateFrom, customDateTo]
+  );
 
-    return [
+  /**
+   * Le rapport de l'onglet, puis, sur le mois, l'année et la période,
+   * l'Actif, le Passif et la Synthèse de la même fenêtre. Depuis ce menu, le
+   * bilan est rangé dans l'ordre alphabétique : le tri se choisit dans la
+   * fenêtre « Bilan de caisse ».
+   */
+  const cibleExport: ExportTarget[] = useMemo(() => {
+    const exporter = (extra: Record<string, string>) => (format: ExportFormat) =>
+      exportCashReport(session!.accessToken!, organization!.id, format, {
+        ...parametres,
+        ...extra,
+      });
+    const cibles: ExportTarget[] = [
       {
         key: `caisse-${activeTab}`,
         label: LIBELLES_RAPPORT[activeTab] ?? "Rapport de caisse",
-        run: (format) =>
-          exportCashReport(
-            session!.accessToken!,
-            organization!.id,
-            format,
-            parametres
-          ),
+        run: exporter({}),
       },
     ];
-  }, [
-    activeTab,
-    selectedDate,
-    selectedYear,
-    selectedMonth,
-    annualYear,
-    customDateFrom,
-    customDateTo,
-    session,
-    organization,
-  ]);
+    if (ongletAvecBilan(activeTab)) {
+      for (const vue of VUES_BILAN) {
+        cibles.push({
+          key: `caisse-${activeTab}-${vue.value}`,
+          label: vue.titre,
+          run: exporter({ vue: vue.value }),
+        });
+      }
+    }
+    return cibles;
+  }, [activeTab, parametres, session, organization]);
 
+  /** Le libellé de la fenêtre, tel que la fenêtre « Bilan de caisse » le titre. */
+  function libelleDeLaFenetre(): string {
+    switch (activeTab) {
+      case "monthly":
+        return `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`;
+      case "annual":
+        return `Année ${annualYear}`;
+      default:
+        return `Du ${formatDayShort(customDateFrom)} au ${formatDayShort(customDateTo)}`;
+    }
+  }
+
+  /** Les actions d'un onglet : le bilan (mois, année, période), puis l'export. */
+  const actionsDeLOnglet = (
+    <div className="flex flex-wrap items-center gap-2">
+      {ongletAvecBilan(activeTab) && (
+        <Button variant="outline" size="sm" onClick={() => setBilanOuvert(true)}>
+          <Scale className="h-4 w-4" />
+          Bilan de caisse
+        </Button>
+      )}
+      <ExportMenu targets={cibleExport} />
+    </div>
+  );
+
+  /**
+   * Les colonnes de tête du journal du jour. Les montants suivent, une
+   * colonne « Entrées », « Sorties » et « Solde » par devise : la colonne
+   * « Devise » et le « Montant » unique mêlaient les monnaies dans une même
+   * colonne, que l'œil ne pouvait plus additionner.
+   */
+  const teteDuJournal = [
+    {
+      intitule: "Heure",
+      className: "text-sm text-gray-600 tabular-nums",
+      rendu: (m: CashMovement) =>
+        new Date(m.movement_date).toLocaleTimeString("fr-CD", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+    },
+    {
+      intitule: "Référence",
+      className: "font-mono text-xs",
+      rendu: (m: CashMovement) => m.reference,
+    },
+    {
+      intitule: "Type",
+      rendu: (m: CashMovement) => (
+        <Badge
+          className={
+            m.direction === "in"
+              ? "bg-green-100 text-green-700 hover:bg-green-100"
+              : "bg-red-100 text-red-700 hover:bg-red-100"
+          }
+        >
+          {movementTypeLabel(m.movement_type, m.movement_type_display)}
+        </Badge>
+      ),
+    },
+    {
+      intitule: "Description",
+      className: "max-w-[250px] truncate text-sm",
+      rendu: (m: CashMovement) => m.description,
+    },
+  ];
+
+  /** La colonne de tête du détail : la date du jour, ou le mois. */
+  const teteDesPeriodes = (intitule: string) => [
+    {
+      intitule,
+      className: "font-medium whitespace-nowrap tabular-nums",
+      rendu: (p: PeriodePivotee) => p.label,
+    },
+  ];
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
-        <Link href="/dashboard/cashbook">
-          <Button variant="ghost" size="icon">
+        <Button variant="ghost" size="icon" asChild>
+          <Link href="/dashboard/cashbook" aria-label="Retour au livre de caisse">
             <ArrowLeft className="h-5 w-5" />
-          </Button>
-        </Link>
+          </Link>
+        </Button>
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">
+          <h1 className="text-2xl font-bold text-balance text-gray-900">
             Rapports de caisse
           </h1>
           <p className="text-gray-500 text-sm mt-1">
@@ -394,19 +545,19 @@ export default function CashbookReportsPage() {
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
         <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4">
           <TabsTrigger value="daily">
-            <Calendar className="h-4 w-4 mr-2" />
+            <Calendar className="h-4 w-4" />
             Journalier
           </TabsTrigger>
           <TabsTrigger value="monthly">
-            <CalendarDays className="h-4 w-4 mr-2" />
+            <CalendarDays className="h-4 w-4" />
             Mensuel
           </TabsTrigger>
           <TabsTrigger value="annual">
-            <CalendarRange className="h-4 w-4 mr-2" />
+            <CalendarRange className="h-4 w-4" />
             Annuel
           </TabsTrigger>
           <TabsTrigger value="custom">
-            <CalendarClock className="h-4 w-4 mr-2" />
+            <CalendarClock className="h-4 w-4" />
             Personnalisé
           </TabsTrigger>
         </TabsList>
@@ -416,16 +567,16 @@ export default function CashbookReportsPage() {
           {/* Date Navigation */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2 sm:gap-3">
-              <Button variant="outline" size="icon" onClick={() => navigateDay(-1)}>
+              <Button variant="outline" size="icon" className={CIBLE_40} onClick={() => navigateDay(-1)}>
                 <ChevronLeft className="h-4 w-4" />
               </Button>
               <Input
                 type="date"
                 value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
+                onChange={(e) => choisirJour(e.target.value)}
                 className="flex-1 sm:w-[180px]"
               />
-              <Button variant="outline" size="icon" onClick={() => navigateDay(1)}>
+              <Button variant="outline" size="icon" className={CIBLE_40} onClick={() => navigateDay(1)}>
                 <ChevronRight className="h-4 w-4" />
               </Button>
             </div>
@@ -434,148 +585,45 @@ export default function CashbookReportsPage() {
             )}
           </div>
 
-          {isLoading ? (
-            <div className="flex items-center justify-center h-32">
-              <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
-            </div>
-          ) : dailyReport ? (
-            <>
-              {/* Synthèse par devise */}
-              {renderReportSummaryCards(dailyReport.by_currency)}
+          <RapportCharge rapport={dailyReport} chargement={isLoading}>
+            {(dailyReport) => (
+              <>
+                {/* Synthèse par devise */}
+                {renderReportSummaryCards(dailyReport.by_currency)}
 
-              {/* By Type */}
-              {dailyReport.by_type.length > 0 && (
+                {/* Movements List */}
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-base">Résumé par type</CardTitle>
+                    <CardTitle className="text-base">
+                      Détail des mouvements ({dailyReport.movements.count})
+                    </CardTitle>
                   </CardHeader>
                   <CardContent className="p-0">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Type</TableHead>
-                          <TableHead>Devise</TableHead>
-                          <TableHead>Direction</TableHead>
-                          <TableHead className="text-right">Nombre</TableHead>
-                          <TableHead className="text-right">Total</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {dailyReport.by_type.map((item, i) => (
-                          <TableRow key={i}>
-                            <TableCell className="font-medium">
-                              {movementTypeLabel(item.movement_type)}
-                            </TableCell>
-                            <TableCell className="font-medium text-gray-600">{item.currency}</TableCell>
-                            <TableCell>
-                              <Badge
-                                className={
-                                  item.direction === "in"
-                                    ? "bg-green-100 text-green-700 hover:bg-green-100"
-                                    : "bg-red-100 text-red-700 hover:bg-red-100"
-                                }
-                              >
-                                {item.direction === "in" ? "Entrée" : "Sortie"}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-right">{item.count}</TableCell>
-                            <TableCell
-                              className={`text-right font-semibold ${item.direction === "in" ? "text-green-600" : "text-red-600"
-                                }`}
-                            >
-                              {item.direction === "in" ? "+" : "-"}
-                              {amountOnly(item.total, item.currency)}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
+                    <TableauParDevise<CashMovement>
+                      devises={devisesDuRapport(dailyReport, defaultCurrency.code)}
+                      tete={teteDuJournal}
+                      lignes={dailyReport.movements.results}
+                      cle={(m) => m.id}
+                      montants={cellulesDuMouvement}
+                      formater={amountOnly}
+                      vide="Aucun mouvement ce jour"
+                    />
+                    {dailyReport.movements.total_pages > 1 && (
+                      <div className="p-4 border-t">
+                        <DataPagination
+                          currentPage={dailyReport.movements.page}
+                          totalPages={dailyReport.movements.total_pages}
+                          onPageChange={setDailyMovementsPage}
+                          hasNext={dailyReport.movements.page < dailyReport.movements.total_pages}
+                          hasPrevious={dailyReport.movements.page > 1}
+                        />
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
-              )}
-
-              {/* Movements List */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">
-                    Détail des mouvements ({dailyReport.movements.count})
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Heure</TableHead>
-                        <TableHead>Référence</TableHead>
-                        <TableHead>Type</TableHead>
-                        <TableHead>Description</TableHead>
-                        <TableHead className="text-right">Montant</TableHead>
-                        <TableHead className="text-right">Solde</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {dailyReport.movements.results.length === 0 ? (
-                        <TableRow>
-                          <TableCell colSpan={6} className="text-center py-8 text-gray-500">
-                            Aucun mouvement ce jour
-                          </TableCell>
-                        </TableRow>
-                      ) : (
-                        dailyReport.movements.results.map((m) => (
-                          <TableRow key={m.id}>
-                            <TableCell className="text-sm text-gray-600">
-                              {new Date(m.movement_date).toLocaleTimeString("fr-CD", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </TableCell>
-                            <TableCell className="font-mono text-xs">
-                              {m.reference}
-                            </TableCell>
-                            <TableCell>
-                              <Badge
-                                className={
-                                  m.direction === "in"
-                                    ? "bg-green-100 text-green-700 hover:bg-green-100"
-                                    : "bg-red-100 text-red-700 hover:bg-red-100"
-                                }
-                              >
-                                {movementTypeLabel(m.movement_type, m.movement_type_display)}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="max-w-[250px] truncate text-sm">
-                              {m.description}
-                            </TableCell>
-                            <TableCell
-                              className={`text-right font-semibold ${m.direction === "in" ? "text-green-600" : "text-red-600"
-                                }`}
-                            >
-                              {m.direction === "in" ? "+" : "-"}
-                              {money(m.amount, m.currency)}
-                            </TableCell>
-                            <TableCell className="text-right text-sm text-gray-600">
-                              {money(m.balance_after, m.currency)}
-                            </TableCell>
-                          </TableRow>
-                        ))
-                      )}
-                    </TableBody>
-                  </Table>
-                  {dailyReport.movements.total_pages > 1 && (
-                    <div className="p-4 border-t">
-                      <DataPagination
-                        currentPage={dailyReport.movements.page}
-                        totalPages={dailyReport.movements.total_pages}
-                        onPageChange={setDailyMovementsPage}
-                        hasNext={dailyReport.movements.page < dailyReport.movements.total_pages}
-                        hasPrevious={dailyReport.movements.page > 1}
-                      />
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            </>
-          ) : null}
+              </>
+            )}
+          </RapportCharge>
         </TabsContent>
 
         {/* ============ MONTHLY REPORT ============ */}
@@ -583,163 +631,89 @@ export default function CashbookReportsPage() {
           {/* Month Navigation */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2 sm:gap-3">
-              <Button variant="outline" size="icon" onClick={() => navigateMonth(-1)}>
+              <Button variant="outline" size="icon" className={CIBLE_40} onClick={() => navigateMonth(-1)}>
                 <ChevronLeft className="h-4 w-4" />
               </Button>
               <div className="text-base sm:text-lg font-semibold flex-1 sm:min-w-[200px] text-center">
                 {MONTH_NAMES[selectedMonth - 1]} {selectedYear}
               </div>
-              <Button variant="outline" size="icon" onClick={() => navigateMonth(1)}>
+              <Button variant="outline" size="icon" className={CIBLE_40} onClick={() => navigateMonth(1)}>
                 <ChevronRight className="h-4 w-4" />
               </Button>
             </div>
-            {monthlyReport && (
-              <ExportMenu targets={cibleExport} />
-            )}
+            {monthlyReport && actionsDeLOnglet}
           </div>
 
-          {isLoading ? (
-            <div className="flex items-center justify-center h-32">
-              <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
-            </div>
-          ) : monthlyReport ? (
-            <>
-              {/* Synthèse par devise */}
-              {renderReportSummaryCards(monthlyReport.by_currency)}
+          <RapportCharge rapport={monthlyReport} chargement={isLoading}>
+            {(monthlyReport) => (
+              <>
+                {/* Synthèse par devise */}
+                {renderReportSummaryCards(monthlyReport.by_currency)}
 
-              {/* Daily Breakdown */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Détail par jour</CardTitle>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Devise</TableHead>
-                        <TableHead className="text-right">Entrées</TableHead>
-                        <TableHead className="text-right">Sorties</TableHead>
-                        <TableHead className="text-right">Solde cumul</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {(() => {
-                        // Solde cumulé PAR DEVISE (jamais mélangé), amorcé sur
-                        // l'ouverture de chaque devise.
-                        const running: Record<string, number> = {};
-                        (monthlyReport.by_currency || []).forEach((r) => {
-                          running[r.currency] = parseFloat(r.opening_balance);
-                        });
-                        return monthlyReport.by_day.map((day, i) => {
-                          const cur = day.currency;
-                          if (running[cur] === undefined) running[cur] = 0;
-                          running[cur] += parseFloat(day.total_in) - parseFloat(day.total_out);
-                          return (
-                            <TableRow key={i}>
-                              <TableCell className="font-medium">{formatDayShort(day.day)}</TableCell>
-                              <TableCell className="text-gray-600">{cur}</TableCell>
-                              <TableCell className="text-right text-green-600">{sgn(day.total_in, "+")}{amountOnly(day.total_in, cur)}</TableCell>
-                              <TableCell className="text-right text-red-600">{sgn(day.total_out, "-")}{amountOnly(day.total_out, cur)}</TableCell>
-                              <TableCell className="text-right font-semibold text-blue-600">
-                                {amountOnly(running[cur], cur)}
-                              </TableCell>
-                            </TableRow>
-                          );
-                        });
-                      })()}
-                      {monthlyReport.by_day.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={5} className="text-center py-8 text-gray-500">
-                            Aucun mouvement ce mois
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </CardContent>
-              </Card>
-            </>
-          ) : null}
+                {/* Daily Breakdown */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Détail par jour</CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-0">
+                    <TableauParDevise<PeriodePivotee>
+                      devises={devisesDuRapport(monthlyReport, defaultCurrency.code)}
+                      tete={teteDesPeriodes("Date")}
+                      lignes={monthlyReport.periods ?? []}
+                      cle={(p) => p.key}
+                      montants={cellulesDeLaPeriode}
+                      formater={amountOnly}
+                      vide="Aucun mouvement ce mois"
+                    />
+                  </CardContent>
+                </Card>
+              </>
+            )}
+          </RapportCharge>
         </TabsContent>
 
         {/* ============ ANNUAL REPORT ============ */}
         <TabsContent value="annual" className="space-y-4 mt-6 sm:mt-0">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2 sm:gap-3">
-              <Button variant="outline" size="icon" onClick={() => setAnnualYear(annualYear - 1)}>
+              <Button variant="outline" size="icon" className={CIBLE_40} onClick={() => setAnnualYear(annualYear - 1)}>
                 <ChevronLeft className="h-4 w-4" />
               </Button>
-              <div className="text-base sm:text-lg font-semibold flex-1 sm:min-w-[100px] text-center">
+              <div className="text-base sm:text-lg font-semibold tabular-nums flex-1 sm:min-w-[100px] text-center">
                 {annualYear}
               </div>
-              <Button variant="outline" size="icon" onClick={() => setAnnualYear(annualYear + 1)}>
+              <Button variant="outline" size="icon" className={CIBLE_40} onClick={() => setAnnualYear(annualYear + 1)}>
                 <ChevronRight className="h-4 w-4" />
               </Button>
             </div>
-            {annualReport && (
-              <ExportMenu targets={cibleExport} />
-            )}
+            {annualReport && actionsDeLOnglet}
           </div>
 
-          {isLoading ? (
-            <div className="flex items-center justify-center h-32">
-              <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
-            </div>
-          ) : annualReport ? (
-            <>
-              {/* Synthèse par devise */}
-              {renderReportSummaryCards(annualReport.by_currency)}
+          <RapportCharge rapport={annualReport} chargement={isLoading}>
+            {(annualReport) => (
+              <>
+                {/* Synthèse par devise */}
+                {renderReportSummaryCards(annualReport.by_currency)}
 
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Détail par mois</CardTitle>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Mois</TableHead>
-                        <TableHead>Devise</TableHead>
-                        <TableHead className="text-right">Entrées</TableHead>
-                        <TableHead className="text-right">Sorties</TableHead>
-                        <TableHead className="text-right">Solde cumul</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {(() => {
-                        const running: Record<string, number> = {};
-                        (annualReport.by_currency || []).forEach((r) => {
-                          running[r.currency] = parseFloat(r.opening_balance);
-                        });
-                        return annualReport.by_month.map((m, i) => {
-                          const cur = m.currency;
-                          if (running[cur] === undefined) running[cur] = 0;
-                          running[cur] += parseFloat(m.total_in) - parseFloat(m.total_out);
-                          return (
-                            <TableRow key={i}>
-                              <TableCell className="font-medium">{formatMonthShort(m.month)}</TableCell>
-                              <TableCell className="text-gray-600">{cur}</TableCell>
-                              <TableCell className="text-right text-green-600">{sgn(m.total_in, "+")}{amountOnly(m.total_in, cur)}</TableCell>
-                              <TableCell className="text-right text-red-600">{sgn(m.total_out, "-")}{amountOnly(m.total_out, cur)}</TableCell>
-                              <TableCell className="text-right font-semibold text-blue-600">
-                                {amountOnly(running[cur], cur)}
-                              </TableCell>
-                            </TableRow>
-                          );
-                        });
-                      })()}
-                      {annualReport.by_month.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={5} className="text-center py-8 text-gray-500">Aucun mouvement cette année</TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </CardContent>
-              </Card>
-            </>
-          ) : null}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Détail par mois</CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-0">
+                    <TableauParDevise<PeriodePivotee>
+                      devises={devisesDuRapport(annualReport, defaultCurrency.code)}
+                      tete={teteDesPeriodes("Mois")}
+                      lignes={annualReport.periods ?? []}
+                      cle={(p) => p.key}
+                      montants={cellulesDeLaPeriode}
+                      formater={amountOnly}
+                      vide="Aucun mouvement cette année"
+                    />
+                  </CardContent>
+                </Card>
+              </>
+            )}
+          </RapportCharge>
         </TabsContent>
 
         {/* ============ CUSTOM REPORT ============ */}
@@ -751,6 +725,7 @@ export default function CashbookReportsPage() {
                 <Input
                   type="date"
                   value={customDateFrom}
+                  max={customDateTo || undefined}
                   onChange={(e) => setCustomDateFrom(e.target.value)}
                   className="flex-1 sm:w-[160px]"
                 />
@@ -760,76 +735,51 @@ export default function CashbookReportsPage() {
                 <Input
                   type="date"
                   value={customDateTo}
+                  min={customDateFrom || undefined}
                   onChange={(e) => setCustomDateTo(e.target.value)}
                   className="flex-1 sm:w-[160px]"
                 />
               </div>
             </div>
-            {customReport && (
-              <ExportMenu targets={cibleExport} />
-            )}
+            {customReport && actionsDeLOnglet}
           </div>
 
-          {isLoading ? (
-            <div className="flex items-center justify-center h-32">
-              <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
-            </div>
-          ) : customReport ? (
-            <>
-              {/* Synthèse par devise */}
-              {renderReportSummaryCards(customReport.by_currency)}
+          <RapportCharge rapport={customReport} chargement={isLoading}>
+            {(customReport) => (
+              <>
+                {/* Synthèse par devise */}
+                {renderReportSummaryCards(customReport.by_currency)}
 
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Détail par jour</CardTitle>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Devise</TableHead>
-                        <TableHead className="text-right">Entrées</TableHead>
-                        <TableHead className="text-right">Sorties</TableHead>
-                        <TableHead className="text-right">Solde cumul</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {(() => {
-                        const running: Record<string, number> = {};
-                        (customReport.by_currency || []).forEach((r) => {
-                          running[r.currency] = parseFloat(r.opening_balance);
-                        });
-                        return customReport.by_day.map((day, i) => {
-                          const cur = day.currency;
-                          if (running[cur] === undefined) running[cur] = 0;
-                          running[cur] += parseFloat(day.total_in) - parseFloat(day.total_out);
-                          return (
-                            <TableRow key={i}>
-                              <TableCell className="font-medium">{formatDayShort(day.day)}</TableCell>
-                              <TableCell className="text-gray-600">{cur}</TableCell>
-                              <TableCell className="text-right text-green-600">{sgn(day.total_in, "+")}{amountOnly(day.total_in, cur)}</TableCell>
-                              <TableCell className="text-right text-red-600">{sgn(day.total_out, "-")}{amountOnly(day.total_out, cur)}</TableCell>
-                              <TableCell className="text-right font-semibold text-blue-600">
-                                {amountOnly(running[cur], cur)}
-                              </TableCell>
-                            </TableRow>
-                          );
-                        });
-                      })()}
-                      {customReport.by_day.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={5} className="text-center py-8 text-gray-500">Aucun mouvement sur cette période</TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </CardContent>
-              </Card>
-            </>
-          ) : null}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Détail par jour</CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-0">
+                    <TableauParDevise<PeriodePivotee>
+                      devises={devisesDuRapport(customReport, defaultCurrency.code)}
+                      tete={teteDesPeriodes("Date")}
+                      lignes={customReport.periods ?? []}
+                      cle={(p) => p.key}
+                      montants={cellulesDeLaPeriode}
+                      formater={amountOnly}
+                      vide="Aucun mouvement sur cette période"
+                    />
+                  </CardContent>
+                </Card>
+              </>
+            )}
+          </RapportCharge>
         </TabsContent>
       </Tabs>
+
+      {bilanOuvert && ongletAvecBilan(activeTab) && (
+        <BilanDeCaisseDialog
+          onFermer={() => setBilanOuvert(false)}
+          parametres={parametres}
+          libelle={libelleDeLaFenetre()}
+          devises={orgCurrencies}
+        />
+      )}
     </div>
   );
 }

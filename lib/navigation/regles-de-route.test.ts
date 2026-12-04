@@ -13,6 +13,8 @@ const CAISSIER = role(
   "cashbook.view_reports", "dashboard.view",
 );
 const GERANT_SANS_ABONNEMENT = role("dashboard.view", "settings.view", "sales.view");
+// Le magasinier voit le livre de caisse, pas ses rapports.
+const MAGASINIER = role("dashboard.view", "cashbook.view", "stock.view");
 
 describe("regleDeRoute", () => {
   it("prend la règle la plus précise, pas le premier préfixe venu", () => {
@@ -39,6 +41,13 @@ describe("pageOuverte", () => {
   it("ne montre pas « Abonnement » au gérant qui voit les paramètres", () => {
     expect(pageOuverte("/dashboard/settings", GERANT_SANS_ABONNEMENT)).toBe(true);
     expect(pageOuverte("/dashboard/subscription", GERANT_SANS_ABONNEMENT)).toBe(false);
+  });
+
+  it("ferme les rapports de caisse à qui n'a pas leur droit, sans fermer le livre", () => {
+    expect(regleDeRoute("/dashboard/cashbook/reports")?.permission).toBe("cashbook.view_reports");
+    expect(pageOuverte("/dashboard/cashbook", MAGASINIER)).toBe(true);
+    expect(pageOuverte("/dashboard/cashbook/reports", MAGASINIER)).toBe(false);
+    expect(pageOuverte("/dashboard/cashbook/reports", CAISSIER)).toBe(true);
   });
 
   it("ouvre une page sans règle", () => {

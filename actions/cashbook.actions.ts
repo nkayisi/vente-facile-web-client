@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import axios from "@/lib/auth/api-helper";
-import { getErrorBody } from "@/lib/api/drf-error";
+import { formatAxiosErrorMessage, getErrorBody } from "@/lib/api/drf-error";
 import {
   fetchExportFile,
   type ExportFile,
@@ -145,6 +145,13 @@ export interface CashMovement {
   currency: string;
   exchange_rate: string;
   balance_after: string;
+  /**
+   * Le solde de SA devise après ce mouvement, calculé par le serveur sur la
+   * journée entière (Σ entrées − Σ sorties). Porté par le seul rapport
+   * journalier ; il remplace `balance_after`, faux après une vente rejouée
+   * hors ligne, une annulation, ou pour un rôle borné.
+   */
+  running_balance?: string | null;
   movement_date: string;
   is_cancelled: boolean;
   notes?: string;
@@ -238,6 +245,19 @@ export interface CashSummary {
   }>;
 }
 
+/**
+ * Une période du détail (un jour, ou un mois), DÉJÀ pivotée par le serveur :
+ * chaque devise du rapport, zéros compris, son solde reporté.
+ */
+export interface PeriodeDeCaisse {
+  key: string;
+  label: string;
+  by_currency: Record<
+    string,
+    { total_in: string; total_out: string; net: string; balance: string; count: number }
+  >;
+}
+
 export interface DailyReport {
   date: string;
   currency: string;
@@ -246,6 +266,8 @@ export interface DailyReport {
   total_in: string;
   total_out: string;
   net: string;
+  /** Les devises du rapport, une colonne chacune : la principale en tête. */
+  currencies: string[];
   by_currency: CurrencyReportRow[];
   by_type: Array<{
     currency: string;
@@ -273,7 +295,11 @@ export interface MonthlyReport {
   total_out: string;
   net: string;
   count: number;
+  /** Les devises du rapport, une colonne chacune : la principale en tête. */
+  currencies: string[];
   by_currency: CurrencyReportRow[];
+  /** Le détail par période, une colonne par devise : ce que l'écran affiche. */
+  periods: PeriodeDeCaisse[];
   by_day: Array<{
     day: string;
     currency: string;
@@ -306,7 +332,11 @@ export interface AnnualReport {
   total_out: string;
   net: string;
   count: number;
+  /** Les devises du rapport, une colonne chacune : la principale en tête. */
+  currencies: string[];
   by_currency: CurrencyReportRow[];
+  /** Le détail par période, une colonne par devise : ce que l'écran affiche. */
+  periods: PeriodeDeCaisse[];
   by_month: Array<{
     month: string;
     currency: string;
@@ -340,7 +370,11 @@ export interface CustomReport {
   total_out: string;
   net: string;
   count: number;
+  /** Les devises du rapport, une colonne chacune : la principale en tête. */
+  currencies: string[];
   by_currency: CurrencyReportRow[];
+  /** Le détail par période, une colonne par devise : ce que l'écran affiche. */
+  periods: PeriodeDeCaisse[];
   by_day: Array<{
     day: string;
     currency: string;
@@ -362,6 +396,57 @@ export interface CustomReport {
     total: string;
     count: number;
   }>;
+}
+
+/** Le style d'une ligne du bilan, qui décide de son relief. */
+export type StyleDeBilan = "line" | "detail" | "total" | "grand_total";
+
+/** Une ligne d'une vue du bilan (Actif, Passif, Synthèse). */
+export interface BilanRow {
+  key: string;
+  label: string;
+  style: StyleDeBilan;
+  /** Un montant par devise ; `null` par devise sur l'écart de conversion. */
+  amounts: Record<string, string | null> | null;
+  /** Le nombre de mouvements ; `null` sur un solde. */
+  count: number | null;
+  /** Le montant en devise principale ; `null` quand un taux manque. */
+  converted: string | null;
+}
+
+/** Les valeurs d'un solde ou d'un total du bilan. */
+export interface BilanValeurs {
+  amounts: Record<string, string | null>;
+  count: number | null;
+  converted: string | null;
+}
+
+/** Les tris du bilan, alphabétique par défaut. */
+export type TriBilan = "alpha" | "montant_desc" | "montant_asc" | "comptoir" | "nombre";
+
+/** L'Actif, le Passif et la Synthèse d'une fenêtre, une colonne par devise. */
+export interface CashBilan {
+  scope: "monthly" | "annual" | "custom";
+  label: string;
+  date_from: string;
+  date_to: string;
+  primary_currency: string;
+  currencies: string[];
+  /** La devise de la colonne convertie : la principale. */
+  converted_currency: string;
+  /** La colonne convertie n'existe que dès deux devises dans la fenêtre. */
+  show_converted: boolean;
+  tri: TriBilan;
+  tri_label: string;
+  tris: { value: TriBilan; label: string }[];
+  opening: BilanValeurs;
+  total_in: BilanValeurs;
+  total_out: BilanValeurs;
+  net: BilanValeurs;
+  closing: BilanValeurs;
+  conversion_gap: string | null;
+  labels: { opening: string; net: string; closing: string };
+  vues: { actif: BilanRow[]; passif: BilanRow[]; synthese: BilanRow[] };
 }
 
 /** Total des dépenses d'UNE devise (montant brut, jamais additionné aux autres). */
@@ -1092,9 +1177,38 @@ export async function getCustomReport(
     revalidatePath("/dashboard/cashbook");
     return { success: true, data: response.data };
   } catch (error: unknown) {
+    // Le refus d'une fenêtre est un message de CHAMP (`date_to` : « La date de
+    // fin doit suivre la date de début. »), pas un `detail` : le lire seul
+    // rendait un message générique qui ne disait pas quoi corriger.
     return {
       success: false,
-      error: getErrorBody(error)?.detail || "Erreur lors de la récupération du rapport personnalisé",
+      error: formatAxiosErrorMessage(error, "Erreur lors de la récupération du rapport personnalisé"),
+    };
+  }
+}
+
+/**
+ * L'Actif, le Passif et la Synthèse d'un mois, d'une année ou d'une période :
+ * `params` porte la portée, sa fenêtre et le tri. Les trois vues arrivent
+ * ensemble.
+ */
+export async function getCashBilan(
+  accessToken: string,
+  organizationId: string,
+  params: Record<string, string | undefined>
+): Promise<ApiResponse<CashBilan>> {
+  try {
+    const response = await axios.get(`${API_BASE_URL}/cash-movements/bilan/`, {
+      headers: getHeaders(accessToken, organizationId),
+      params: Object.fromEntries(
+        Object.entries(params).filter(([, v]) => v !== undefined && v !== "")
+      ),
+    });
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return {
+      success: false,
+      error: formatAxiosErrorMessage(error, "Le bilan n'a pas pu être chargé."),
     };
   }
 }
