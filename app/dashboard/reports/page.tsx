@@ -63,8 +63,10 @@ import {
   Area,
 } from "recharts";
 import { toast } from "sonner";
+import { accord, pluriel } from "@/lib/accord";
 import { formatPrice, formatNumber, formatDecimal, formatDate, formatDateTime } from "@/lib/format";
 import { StatValue } from "@/components/shared/StatValue";
+import { ResumeDuBenefice } from "@/components/reports/resume-du-benefice";
 import {
   getDashboardSummary,
   getSalesByPeriod,
@@ -180,6 +182,22 @@ const ONGLET_LABELS = Object.fromEntries(
  */
 
 const COLORS = ["#f97316", "#3b82f6", "#22c55e", "#eab308", "#8b5cf6", "#ec4899", "#14b8a6", "#f43f5e"];
+
+/** La marge d'un produit, ou un tiret quand il n'a pas de CA à rapporter. */
+function MargeDuProduit({ marge }: { marge: string | null }) {
+  if (marge === null || marge === undefined) {
+    return <span className="text-muted-foreground">-</span>;
+  }
+  const m = parseFloat(marge);
+  return (
+    <Badge
+      variant={m >= 30 ? "default" : m >= 15 ? "outline" : "destructive"}
+      className={m >= 30 ? "bg-green-500" : m >= 15 ? "border-yellow-500 text-yellow-600" : ""}
+    >
+      {formatDecimal(m, 2)} %
+    </Badge>
+  );
+}
 
 export default function ReportsPage() {
   const { data: session } = useSession();
@@ -1583,9 +1601,9 @@ export default function ReportsPage() {
                 </Card>
                 <Card className="p-0">
                   <CardContent className="p-4">
-                    <p className="text-xs text-gray-500">Dépenses</p>
+                    <p className="text-xs text-gray-500">Sorties de caisse</p>
                     <ValeurAjustee className="text-xl mt-1 font-bold text-red-600">{formatPrice(parseFloat(dailyCashReport.report.expenses))}</ValeurAjustee>
-                    <p className="text-xs float-right text-gray-500">{dailyCashReport.report.expenses_count} dépenses</p>
+                    <p className="text-xs float-right text-gray-500">{pluriel(Number(dailyCashReport.report.expenses_count) || 0, "sortie", "sorties")}</p>
                   </CardContent>
                 </Card>
               </div>
@@ -1825,42 +1843,8 @@ export default function ReportsPage() {
         <TabsContent value="profits" className="space-y-4">
           {menuExport}
 
-          {/* Profit Summary */}
-          {profitMargins && (
-            <div className="space-y-2">
-              <p className="text-xs text-gray-500">
-                Marges calculées sur le CA hors TVA, après remises (lignes et globale). Le bénéfice net déduit les dépenses enregistrées comme payées sur la période.
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <Card className="p-0">
-                  <CardContent className="p-4">
-                    <p className="text-xs text-gray-500">CA (HT net)</p>
-                    <ValeurAjustee className="text-xl mt-1 font-bold">{formatPrice(parseFloat(profitMargins.total_revenue))}</ValeurAjustee>
-                  </CardContent>
-                </Card>
-                <Card className="p-0">
-                  <CardContent className="p-4">
-                    <p className="text-xs text-gray-500">Coût des marchandises</p>
-                    <ValeurAjustee className="text-xl mt-1 font-bold">{formatPrice(parseFloat(profitMargins.total_cost))}</ValeurAjustee>
-                  </CardContent>
-                </Card>
-                <Card className="p-0">
-                  <CardContent className="p-4">
-                    <p className="text-xs text-gray-500">Bénéfice brut</p>
-                    <ValeurAjustee className="text-xl mt-1 font-bold text-green-600">{formatPrice(parseFloat(profitMargins.gross_profit))}</ValeurAjustee>
-                    <p className="text-xs float-right text-green-600">Marge : {formatDecimal(Number(profitMargins.gross_margin_percentage), 2)} %</p>
-                  </CardContent>
-                </Card>
-                <Card className="p-0">
-                  <CardContent className="p-4">
-                    <p className="text-xs text-gray-500">Bénéfice net</p>
-                    <ValeurAjustee className="text-xl mt-1 font-bold text-purple-600">{formatPrice(parseFloat(profitMargins.net_profit))}</ValeurAjustee>
-                    <p className="text-xs float-right text-purple-600">Marge : {formatDecimal(Number(profitMargins.net_margin_percentage), 2)} %</p>
-                  </CardContent>
-                </Card>
-              </div>
-            </div>
-          )}
+          {/* Le bénéfice : brut, charges, net, et leur détail */}
+          {profitMargins && <ResumeDuBenefice pm={profitMargins} />}
 
           {/* Product Profits Table */}
           <Card>
@@ -1901,15 +1885,17 @@ export default function ReportsPage() {
                               {formatDecimal(p.quantity_sold)} au total
                             </span>
                           )}
+                          {Number(p.quantity_returned ?? 0) > 0 && (
+                            <span className="block text-xs text-gray-500">
+                              dont {formatDecimal(p.quantity_returned ?? 0)} {accord(Number(p.quantity_returned), "rendu", "rendus")}
+                            </span>
+                          )}
                         </TableCell>
                         <TableCell className="text-right">{formatPrice(parseFloat(p.total_revenue))}</TableCell>
                         <TableCell className="text-right text-gray-500">{formatPrice(parseFloat(p.total_cost))}</TableCell>
-                        <TableCell className="text-right font-medium text-green-600">{formatPrice(parseFloat(p.profit))}</TableCell>
+                        <TableCell className={`text-right font-medium ${parseFloat(p.profit) < 0 ? "text-destructive" : "text-green-600"}`}>{formatPrice(parseFloat(p.profit))}</TableCell>
                         <TableCell className="text-right">
-                          <Badge variant={parseFloat(p.margin_percentage) >= 30 ? "default" : parseFloat(p.margin_percentage) >= 15 ? "outline" : "destructive"}
-                            className={parseFloat(p.margin_percentage) >= 30 ? "bg-green-500" : parseFloat(p.margin_percentage) >= 15 ? "border-yellow-500 text-yellow-600" : ""}>
-                            {p.margin_percentage}%
-                          </Badge>
+                          <MargeDuProduit marge={p.margin_percentage} />
                         </TableCell>
                       </TableRow>
                     ))

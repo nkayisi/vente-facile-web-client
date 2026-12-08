@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { pluriel } from "@/lib/accord";
 import {
   DollarSign,
   Users,
@@ -313,7 +314,10 @@ export default function DashboardPage() {
         {/* Gross Profit */}
         <Card className="gap-0">
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-medium text-gray-600">Bénéfice brut</CardTitle>
+            <div>
+              <CardTitle className="text-sm font-medium text-gray-600">Bénéfice brut</CardTitle>
+              <p className="text-xs text-muted-foreground">avant charges</p>
+            </div>
             <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
               <TrendingUp className="h-5 w-5 text-blue-600" />
             </div>
@@ -322,15 +326,22 @@ export default function DashboardPage() {
             <StatValue value={formatPrice(stats ? stats.cards.gross_profit.value : 0)} />
             {/* La marge est un RAPPORT : sans chiffre d'affaires elle ne se
                 rattache à rien, et un « Marge : 0 % » se lirait comme une vente
-                à perte. Le serveur rend 0 dans les deux cas, d'où le contrôle
-                sur les ventes. La virgule est française, comme le montant juste
-                au-dessus, qui s'écrit déjà « 33 620,02 $ ». */}
-            {stats && Number(stats.cards.total_sales.value) > 0 ? (
+                à perte. Le serveur la rend `null` dans ce cas. */}
+            {stats && stats.cards.gross_profit.margin != null ? (
               <div className="flex items-center mt-2 text-sm">
                 <Badge variant="secondary" className="bg-blue-100 text-blue-700">
-                  Marge : {formatDecimal(stats.cards.gross_profit.margin ?? 0, 1)} %
+                  Marge : {formatDecimal(stats.cards.gross_profit.margin, 1)} %
                 </Badge>
               </div>
+            ) : null}
+            {stats && (stats.cards.gross_profit.lines_without_cost ?? 0) > 0 ? (
+              <p className="mt-2 text-xs text-warning">
+                {pluriel(
+                  stats.cards.gross_profit.lines_without_cost ?? 0,
+                  "ligne vendue sans prix d'achat",
+                  "lignes vendues sans prix d'achat",
+                )}
+              </p>
             ) : null}
           </CardContent>
         </Card>

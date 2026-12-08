@@ -542,6 +542,21 @@ export interface DashboardCardData {
   margin?: number;
 }
 
+/**
+ * Le bénéfice BRUT de la période : CA hors taxe, après remises et retours, moins
+ * le coût des articles vendus. Toute vente émise compte, crédit compris.
+ *
+ * ⚠ Une dépense ne le touche jamais : c'est le même chiffre que l'onglet
+ * « Bénéfices » des rapports. La marge vaut `null` sans chiffre d'affaires.
+ */
+export interface GrossProfitCardData {
+  value: string | number;
+  margin: number | null;
+  revenue_ht?: string;
+  returns_count?: number;
+  lines_without_cost?: number;
+}
+
 export interface SalesEvolutionData {
   date: string;
   total: string;
@@ -586,7 +601,7 @@ export interface DashboardStats {
     total_sales: DashboardCardData;
     total_customers: DashboardCardData;
     units_sold: DashboardCardData;
-    gross_profit: DashboardCardData;
+    gross_profit: GrossProfitCardData;
   };
   charts: {
     sales_evolution: SalesEvolutionData[];

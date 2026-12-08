@@ -566,19 +566,32 @@ export async function getReceivablesReport(
 // RAPPORT FINANCIER PAR ENTREPÔT
 // =============================================================================
 
+/**
+ * Une ligne du rapport par entrepôt.
+ *
+ * ⚠ `result` valait les ventes TTC moins TOUTES les dépenses, brouillons
+ * compris : c'est le défaut que les marchands ont signalé. Il vaut désormais
+ * le bénéfice NET (brut moins charges payées), et `expenses_*` les seules
+ * charges, pour les terminaux déjà en service qui lisent encore ces noms.
+ */
 export interface WarehouseReportRow {
   warehouse_id: string;
   warehouse_name: string;
   warehouse_code: string;
   sales_count: number;
+  /** Facturé TTC. */
   sales_total: string;
-  expenses_count: number;
-  expenses_total: string;
+  gross_profit: string;
+  charges_count: number | null;
+  charges_total: string | null;
+  expenses_count: number | null;
+  expenses_total: string | null;
   cash_in: string;
   cash_out: string;
   cash_net: string;
   stock_value: string;
-  result: string;
+  net_profit: string | null;
+  result: string | null;
 }
 
 export interface WarehouseReport {
@@ -593,7 +606,10 @@ export interface WarehouseReport {
    * les imputer à tous ferait dépasser le total. L'écran DIT l'écart plutôt
    * que de laisser le lecteur refaire l'addition.
    */
-  total: Omit<WarehouseReportRow, "warehouse_id" | "warehouse_name" | "warehouse_code">;
+  total: Omit<WarehouseReportRow, "warehouse_id" | "warehouse_name" | "warehouse_code"> & {
+    /** Pourquoi le net n'est pas calculé (filtre utilisateur, vendeur borné). */
+    net_profit_unavailable_reason?: string | null;
+  };
 }
 
 export async function getWarehouseReport(
@@ -679,14 +695,54 @@ export async function getDailyCashReport(
 // BÉNÉFICES ET MARGES
 // =============================================================================
 
+/** Une catégorie de charge et ce qu'elle a coûté sur la période. */
+export interface ChargeParCategorie {
+  category_id: string;
+  name: string;
+  amount: string;
+  count: number;
+}
+
+/** Une sortie de caisse qui ne réduit PAS le bénéfice (achat, retrait…). */
+export interface SortieHorsBenefice {
+  key: string;
+  label: string;
+  amount: string;
+  count: number;
+}
+
+/**
+ * Le bénéfice de la période, brut et net séparés.
+ *
+ * ⚠ Les noms d'origine gardent leur place avec un sens corrigé : CA et coût
+ * NETS des retours, `total_expenses` = les seules CHARGES payées (jamais un
+ * achat de marchandises, un retrait du propriétaire, un équipement, ni une
+ * dépense non payée). Le net vaut `null` sous un filtre utilisateur et pour
+ * qui ne voit que ses ventes : la raison est dans
+ * `net_profit_unavailable_reason`.
+ */
 export interface ProfitMargins {
+  currency?: string;
   total_revenue: string;
   total_cost: string;
   gross_profit: string;
-  gross_margin_percentage: string;
-  total_expenses: string;
-  net_profit: string;
-  net_margin_percentage: string;
+  gross_margin_percentage: string | null;
+  sales_revenue?: string;
+  sales_cost?: string;
+  sales_count?: number;
+  returns_revenue?: string;
+  returns_cost_restocked?: string;
+  returns_count?: number;
+  lines_without_cost?: number;
+  total_expenses: string | null;
+  charges_count?: number | null;
+  charges_by_category?: ChargeParCategorie[];
+  hors_benefice?: SortieHorsBenefice[];
+  charges_non_reparties?: string | null;
+  charges_etablissement_exclues?: boolean;
+  net_profit: string | null;
+  net_margin_percentage: string | null;
+  net_profit_unavailable_reason?: string | null;
 }
 
 export interface ProductProfit {
@@ -699,10 +755,13 @@ export interface ProductProfit {
   quantity_display?: string;
   /** Unités de détail par contenant, `null` pour un produit vendu à l'unité */
   packaging_factor?: number | null;
+  /** Quantité rendue par des retours approuvés sur la période. */
+  quantity_returned?: string;
   total_revenue: string;
   total_cost: string;
   profit: string;
-  margin_percentage: string;
+  /** `null` quand le produit n'a pas de CA à rapporter (tout est revenu). */
+  margin_percentage: string | null;
 }
 
 export async function getProfitMargins(

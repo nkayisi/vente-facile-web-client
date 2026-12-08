@@ -1,5 +1,6 @@
 "use server";
 
+import type { NatureDepense } from "@vente-facile/core";
 import { revalidatePath } from "next/cache";
 import axios from "@/lib/auth/api-helper";
 import { formatAxiosErrorMessage, getErrorBody } from "@/lib/api/drf-error";
@@ -47,6 +48,14 @@ export interface ExpenseCategory {
   color: string;
   icon: string;
   is_active: boolean;
+  /**
+   * Ce que la catégorie fait au bénéfice : seule une `charge` réduit le
+   * bénéfice net. Absente d'un serveur antérieur : elle vaut charge.
+   */
+  nature?: NatureDepense;
+  nature_display?: string;
+  /** Une nature que le nom évoque, à confirmer par le propriétaire. */
+  nature_proposee?: NatureDepense | null;
   budget_monthly: string;
   expense_count?: number;
   total_spent?: string;
@@ -62,6 +71,11 @@ export interface CreateExpenseCategoryData {
   icon?: string;
   is_active?: boolean;
   budget_monthly?: string;
+  /**
+   * ⚠ En modification, ne l'envoyer QUE si elle a changé (`natureAEnvoyer`) :
+   * c'est une écriture explicite de la nature qui tranche la proposition.
+   */
+  nature?: NatureDepense;
 }
 
 export interface Expense {
@@ -608,11 +622,12 @@ export async function updateIncomeCategory(
 export async function getExpenseCategories(
   accessToken: string,
   organizationId: string,
-  filters?: { is_active?: string; search?: string; page_size?: number }
+  filters?: { is_active?: string; search?: string; page_size?: number; a_confirmer?: boolean }
 ): Promise<ApiResponse<PaginatedResponse<ExpenseCategory>>> {
   try {
     const params = new URLSearchParams();
     if (filters?.is_active) params.append("is_active", filters.is_active);
+    if (filters?.a_confirmer) params.append("a_confirmer", "1");
     if (filters?.search) params.append("search", filters.search);
     if (filters?.page_size) params.append("page_size", String(filters.page_size));
 

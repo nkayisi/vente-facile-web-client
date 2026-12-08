@@ -26,11 +26,20 @@
  * └──────────────────────────────────────────────────────────────────────────┘
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
-import { ArrowLeft, Loader2, Pencil, Plus, Search, Tag } from "lucide-react";
+import { ArrowLeft, Lightbulb, Loader2, Pencil, Plus, Search, Tag } from "lucide-react";
 import { toast } from "sonner";
+import {
+  NATURE_CHARGE,
+  NATURES_DEPENSE,
+  estUneCharge,
+  libelleNature,
+  natureAEnvoyer,
+  type NatureDepense,
+} from "@vente-facile/core";
 
 import {
   getIncomeCategories,
@@ -60,6 +69,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -81,10 +97,15 @@ interface Formulaire {
   color: string;
   is_active: boolean;
   budget_monthly: string;
+  /** Catégories de dépense seulement : ce qu'elle fait au bénéfice. */
+  nature: NatureDepense;
 }
 
 /** Le plafond du serveur (`max_page_size`) : au-delà, la page demande de préciser. */
 const TAILLE_PAGE = 200;
+
+/** Les trois listes de la page : une écriture les invalide ensemble. */
+const CLE_RUBRIQUES = "rubriques-caisse";
 
 const COULEUR_DEFAUT: Record<Genre, string> = {
   income: "#10B981",
@@ -98,6 +119,7 @@ function vide(genre: Genre): Formulaire {
     color: COULEUR_DEFAUT[genre],
     is_active: true,
     budget_monthly: "",
+    nature: NATURE_CHARGE,
   };
 }
 
@@ -119,8 +141,6 @@ export default function CashbookCategoriesPage() {
   const peutGerer = hasPermission("cashbook.manage_categories");
 
   const [genre, setGenre] = useState<Genre>("expense");
-  const [depenses, setDepenses] = useState<ExpenseCategory[]>([]);
-  const [entrees, setEntrees] = useState<IncomeCategory[]>([]);
   const [recherche, setRecherche] = useState("");
   // ┌────────────────────────────────────────────────────────────────────┐
   // │ LA RECHERCHE SE FAIT AU SERVEUR, SUR TOUTES LES RUBRIQUES.          │
@@ -130,50 +150,71 @@ export default function CashbookCategoriesPage() {
   // │ nulle part, donc ne se renommait ni ne se désactivait.             │
   // └────────────────────────────────────────────────────────────────────┘
   const rechercheServeur = useDebouncedValue(recherche.trim(), 350);
-  const [totaux, setTotaux] = useState<Record<Genre, number | null>>({ expense: null, income: null });
-
-  /**
-   * ⚠ DEUX ÉTATS DE CHARGEMENT, ET IL EN FAUT DEUX.
-   *
-   * Un `isLoading` remis à vrai à chaque requête remplace la carte par un
-   * squelette à chaque frappe : le champ de recherche se démonte et PERD LE
-   * FOCUS, si bien qu'on ne peut pas taper deux caractères. C'est le défaut que
-   * « Historique des ventes » puis les deux pages de caisse ont dû corriger.
-   */
-  const [isLoading, setIsLoading] = useState(true);
-  const [isFetching, setIsFetching] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [dialogue, setDialogue] = useState<{ cible: Rubrique | null } | null>(null);
+  const [tranche, setTranche] = useState<string | null>(null);
   const [form, setForm] = useState<Formulaire>(vide("expense"));
 
-  const charger = useCallback(async () => {
-    if (!jeton || !orgId) return;
-    setIsFetching(true);
-    try {
-      const filtres = { search: rechercheServeur || undefined, page_size: TAILLE_PAGE };
-      const [d, e] = await Promise.all([
-        getExpenseCategories(jeton, orgId, filtres),
-        getIncomeCategories(jeton, orgId, filtres),
-      ]);
-      if (d.success && d.data) setDepenses(d.data.results ?? []);
-      if (e.success && e.data) setEntrees(e.data.results ?? []);
-      setTotaux({
-        expense: d.success && d.data ? d.data.count : null,
-        income: e.success && e.data ? e.data.count : null,
+  // ┌────────────────────────────────────────────────────────────────────┐
+  // │ TROIS REQUÊTES, ET LA LISTE RESTE PENDANT LA RECHERCHE.            │
+  // │                                                                    │
+  // │ `keepPreviousData` garde la liste d'avant tant que la nouvelle      │
+  // │ arrive : un état de chargement remis à vrai à chaque frappe         │
+  // │ remplacerait la carte par un squelette, le champ se démonterait et  │
+  // │ PERDRAIT LE FOCUS. `isPending` ne vaut donc que pour le premier     │
+  // │ chargement, `isFetching` pour les suivants.                         │
+  // │                                                                    │
+  // │ Les PROPOSITIONS du serveur se lisent à part, sans recherche ni     │
+  // │ pagination de la liste : une proposition cachée par un filtre ne    │
+  // │ serait jamais vue. Elles ne repartent plus à chaque frappe.         │
+  // └────────────────────────────────────────────────────────────────────┘
+  const queryClient = useQueryClient();
+  const pret = Boolean(jeton && orgId);
+  const filtres = { search: rechercheServeur || undefined, page_size: TAILLE_PAGE };
+  const requeteDepenses = useQuery({
+    queryKey: [CLE_RUBRIQUES, orgId, "expense", rechercheServeur],
+    enabled: pret,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const r = await getExpenseCategories(jeton as string, orgId as string, filtres);
+      if (!r.success || !r.data) throw new Error(r.error || "Les catégories n'ont pas pu être chargées.");
+      return r.data;
+    },
+  });
+  const requeteEntrees = useQuery({
+    queryKey: [CLE_RUBRIQUES, orgId, "income", rechercheServeur],
+    enabled: pret,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const r = await getIncomeCategories(jeton as string, orgId as string, filtres);
+      if (!r.success || !r.data) throw new Error(r.error || "Les types d'entrée n'ont pas pu être chargés.");
+      return r.data;
+    },
+  });
+  const requetePropositions = useQuery({
+    queryKey: [CLE_RUBRIQUES, orgId, "a-confirmer"],
+    enabled: pret,
+    queryFn: async () => {
+      const r = await getExpenseCategories(jeton as string, orgId as string, {
+        a_confirmer: true,
+        page_size: TAILLE_PAGE,
       });
-    } finally {
-      setIsLoading(false);
-      setIsFetching(false);
-    }
-  }, [jeton, orgId, rechercheServeur]);
+      if (!r.success || !r.data) throw new Error(r.error || "Les propositions n'ont pas pu être chargées.");
+      return r.data.results ?? [];
+    },
+  });
 
-  useEffect(() => {
-    void charger();
-  }, [charger]);
+  /** Relit les trois listes, après une écriture. */
+  const recharger = () => queryClient.invalidateQueries({ queryKey: [CLE_RUBRIQUES, orgId] });
 
-  const rubriques: Rubrique[] = genre === "expense" ? depenses : entrees;
-  const totalDuGenre = totaux[genre] ?? rubriques.length;
+  const requete = genre === "expense" ? requeteDepenses : requeteEntrees;
+  const rubriques: Rubrique[] = requete.data?.results ?? [];
+  const propositions: ExpenseCategory[] = requetePropositions.data ?? [];
+  const isLoading = requete.isPending;
+  const isFetching = requete.isFetching;
+  const totalServeur = requete.data?.count ?? null;
+  const totalDuGenre = totalServeur ?? rubriques.length;
 
   const ouvrir = (cible: Rubrique | null) => {
     setForm(
@@ -184,11 +225,39 @@ export default function CashbookCategoriesPage() {
             color: cible.color || COULEUR_DEFAUT[genre],
             is_active: cible.is_active,
             budget_monthly: (cible as ExpenseCategory).budget_monthly ?? "",
+            nature: (cible as ExpenseCategory).nature ?? NATURE_CHARGE,
           }
         : vide(genre)
     );
     setDialogue({ cible });
   };
+
+  /** Crée ou modifie la rubrique du dialogue, dans sa famille. */
+  function ecrire(jeton: string, orgId: string, cible: Rubrique | null) {
+    const commun = {
+      name: form.name.trim(),
+      description: form.description.trim(),
+      color: form.color,
+      is_active: form.is_active,
+    };
+    if (genre === "income") {
+      return cible
+        ? updateIncomeCategory(jeton, orgId, cible.id, commun)
+        : createIncomeCategory(jeton, orgId, commun);
+    }
+    const budget = form.budget_monthly ? { budget_monthly: form.budget_monthly } : {};
+    if (!cible) {
+      return createExpenseCategory(jeton, orgId, { ...commun, ...budget, nature: form.nature });
+    }
+    // ⚠ En modification, la nature ne part que si elle a CHANGÉ : la renvoyer
+    // à chaque renommage trancherait une proposition que personne n'a vue.
+    const nature = natureAEnvoyer((cible as ExpenseCategory).nature, form.nature);
+    return updateExpenseCategory(jeton, orgId, cible.id, {
+      ...commun,
+      ...budget,
+      ...(nature ? { nature } : {}),
+    });
+  }
 
   const enregistrer = async () => {
     if (!jeton || !orgId || !dialogue) return;
@@ -198,27 +267,8 @@ export default function CashbookCategoriesPage() {
     }
     setIsSubmitting(true);
     try {
-      const commun = {
-        name: form.name.trim(),
-        description: form.description.trim(),
-        color: form.color,
-        is_active: form.is_active,
-      };
       const cible = dialogue.cible;
-      const res = cible
-        ? genre === "expense"
-          ? await updateExpenseCategory(jeton, orgId, cible.id, {
-              ...commun,
-              ...(form.budget_monthly ? { budget_monthly: form.budget_monthly } : {}),
-            })
-          : await updateIncomeCategory(jeton, orgId, cible.id, commun)
-        : genre === "expense"
-          ? await createExpenseCategory(jeton, orgId, {
-              ...commun,
-              ...(form.budget_monthly ? { budget_monthly: form.budget_monthly } : {}),
-            })
-          : await createIncomeCategory(jeton, orgId, commun);
-
+      const res = await ecrire(jeton, orgId, cible);
       if (!res.success) {
         // Le serveur oppose l'unicité du nom en `__iexact` : son message est
         // plus précis que tout ce qu'on pourrait deviner ici.
@@ -227,9 +277,26 @@ export default function CashbookCategoriesPage() {
       }
       toast.success(cible ? "Rubrique mise à jour" : "Rubrique créée");
       setDialogue(null);
-      await charger();
+      await recharger();
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  /** Trancher une proposition : la nature part TOUJOURS, c'est la réponse. */
+  const trancher = async (categorie: ExpenseCategory, nature: NatureDepense) => {
+    if (!jeton || !orgId) return;
+    setTranche(categorie.id);
+    try {
+      const res = await updateExpenseCategory(jeton, orgId, categorie.id, { nature });
+      if (!res.success) {
+        toast.error(res.error || "Enregistrement impossible");
+        return;
+      }
+      toast.success(`${categorie.name} : ${libelleNature(nature)}`);
+      await recharger();
+    } finally {
+      setTranche(null);
     }
   };
 
@@ -275,7 +342,50 @@ export default function CashbookCategoriesPage() {
           <TabsTrigger value="income">Types d&apos;entrée</TabsTrigger>
         </TabsList>
 
-        <TabsContent value={genre} className="mt-4">
+        <TabsContent value={genre} className="mt-4 space-y-4">
+          {genre === "expense" && peutGerer && propositions.length > 0 ? (
+            <Card className="border-warning/40 bg-warning/5">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Lightbulb className="h-4 w-4 text-warning" />
+                  {propositions.length >= 2
+                    ? `${propositions.length} catégories à vérifier`
+                    : "1 catégorie à vérifier"}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {propositions.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex flex-col gap-2 rounded-lg border bg-background p-3 md:flex-row md:items-center md:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium">{c.name}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 md:shrink-0">
+                      <Button
+                        size="sm"
+                        disabled={tranche !== null}
+                        onClick={() => c.nature_proposee && trancher(c, c.nature_proposee)}
+                      >
+                        {tranche === c.id ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                        Confirmer : {libelleNature(c.nature_proposee)}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={tranche !== null}
+                        onClick={() => trancher(c, NATURE_CHARGE)}
+                      >
+                        Garder : Charge
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          ) : null}
+
           <Card>
             <CardHeader className="gap-4">
               <CardTitle className="flex items-center gap-2">
@@ -311,6 +421,7 @@ export default function CashbookCategoriesPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Nom</TableHead>
+                      {genre === "expense" ? <TableHead>Nature</TableHead> : null}
                       <TableHead className="hidden md:table-cell">Description</TableHead>
                       <TableHead className="text-right">
                         {genre === "expense" ? "Dépenses" : "Mouvements"}
@@ -331,6 +442,18 @@ export default function CashbookCategoriesPage() {
                             {r.name}
                           </span>
                         </TableCell>
+                        {genre === "expense" ? (
+                          <TableCell>
+                            <Badge
+                              variant={estUneCharge((r as ExpenseCategory).nature) ? "outline" : "secondary"}
+                            >
+                              {libelleNature((r as ExpenseCategory).nature)}
+                            </Badge>
+                            {(r as ExpenseCategory).nature_proposee ? (
+                              <span className="ml-2 text-xs text-warning">à vérifier</span>
+                            ) : null}
+                          </TableCell>
+                        ) : null}
                         <TableCell className="hidden md:table-cell text-muted-foreground">
                           {r.description || "-"}
                         </TableCell>
@@ -367,7 +490,7 @@ export default function CashbookCategoriesPage() {
                 </Table>
               )}
               {!isLoading && (
-                <PlusQueLaListe montres={rubriques.length} total={totaux[genre]} className="mt-3" />
+                <PlusQueLaListe montres={rubriques.length} total={totalServeur} className="mt-3" />
               )}
             </CardContent>
           </Card>
@@ -382,7 +505,7 @@ export default function CashbookCategoriesPage() {
             </DialogTitle>
             <DialogDescription>
               {genre === "expense"
-                ? "Elle classe les charges dans les listes et les rapports."
+                ? "Elle classe les dépenses dans les listes et les rapports."
                 : "Il classe les entrées de caisse dans les listes et les rapports."}
             </DialogDescription>
           </DialogHeader>
@@ -420,6 +543,26 @@ export default function CashbookCategoriesPage() {
                 <span className="text-sm text-muted-foreground">{form.color}</span>
               </div>
             </div>
+            {genre === "expense" ? (
+              <div className="space-y-2">
+                <Label htmlFor="rubrique-nature">Nature</Label>
+                <Select
+                  value={form.nature}
+                  onValueChange={(v) => setForm({ ...form, nature: v as NatureDepense })}
+                >
+                  <SelectTrigger id="rubrique-nature" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {NATURES_DEPENSE.map((n) => (
+                      <SelectItem key={n.valeur} value={n.valeur}>
+                        {n.libelle}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
             {genre === "expense" ? (
               <div className="space-y-2">
                 <Label htmlFor="rubrique-budget">Budget mensuel</Label>

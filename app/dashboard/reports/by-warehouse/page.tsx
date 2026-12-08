@@ -41,6 +41,7 @@ import { useOrganization } from "@/components/auth/organization-checker";
 import { useCurrency } from "@/components/providers/currency-provider";
 import { createMoneyHelpers } from "@/lib/currency";
 import { getOrganizationCurrencies, type OrganizationCurrency } from "@/actions/settings.actions";
+import { ligneSansEntrepot } from "@/lib/reports/par-entrepot";
 import { PERIOD_DEFAULT, PERIOD_KEYWORDS, type PeriodKeyword } from "@/lib/reports/periods";
 import {
   exportStatistics,
@@ -122,26 +123,23 @@ export default function WarehouseReportPage() {
 
   const m = (v: string | number) => money.money(v, report?.currency ?? currency.code);
 
-  /**
-   * L'écart entre le total et la somme des lignes.
-   *
-   * ⚠ IL EST NOMMÉ, jamais tu. Une vente sans entrepôt, une charge
-   * d'établissement, un apport sans tiroir n'entrent dans aucune ligne : les
-   * imputer à un dépôt gonflerait celui-là, les imputer à tous ferait dépasser
-   * le total. Sans cette ligne, le lecteur refait l'addition et conclut à une
-   * erreur de calcul.
-   */
-  const horsEntrepot = useMemo(() => {
-    if (!report) return 0;
-    const somme = report.warehouses.reduce((t, w) => t + Number(w.sales_total), 0);
-    return Number(report.total.sales_total) - somme;
-  }, [report]);
+  const motifNet = report?.total.net_profit_unavailable_reason ?? null;
+
+  // Ce que le total porte et qu'aucun entrepôt ne porte (vente ancienne,
+  // charge d'établissement payée hors de tout tiroir) : une LIGNE du tableau,
+  // pour que chaque colonne retombe sur son total sans phrase à lire.
+  const sansEntrepot = useMemo(
+    () => (report ? ligneSansEntrepot(report.total, report.warehouses) : null),
+    [report],
+  );
+  const ecart = (v: number) =>
+    v === 0 ? <span className="text-muted-foreground">-</span> : m(v);
 
   if (isLoading) {
     return (
       <div className="space-y-6">
         <Skeleton className="h-10 w-72" />
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-24" />
           ))}
@@ -163,7 +161,7 @@ export default function WarehouseReportPage() {
           <div>
             <h1 className="text-2xl font-bold text-foreground">Rapport par entrepôt</h1>
             <p className="text-sm text-muted-foreground">
-              Ventes, dépenses, caisse et stock, dépôt par dépôt
+              Ventes, bénéfice, caisse et stock, dépôt par dépôt
               {report ? ` · du ${report.period.start} au ${report.period.end}` : ""}
             </p>
           </div>
@@ -195,7 +193,7 @@ export default function WarehouseReportPage() {
 
       {!report ? null : (
         <>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Card>
               <CardContent className="flex items-center gap-3 p-4">
                 <div className="rounded-lg bg-primary/10 p-2">
@@ -210,14 +208,14 @@ export default function WarehouseReportPage() {
               </CardContent>
             </Card>
 
-            <Card>
+            <Card title={motifNet ?? undefined}>
               <CardContent className="flex items-center gap-3 p-4">
-                <div className="rounded-lg bg-destructive/10 p-2">
-                  <Wallet className="h-5 w-5 text-destructive" />
+                <div className="rounded-lg bg-success/10 p-2">
+                  <Wallet className="h-5 w-5 text-success" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <StatValue value={m(report.total.expenses_total)} />
-                  <p className="text-xs text-muted-foreground">Dépenses</p>
+                  <StatValue value={motifNet ? "Non calculé" : m(report.total.net_profit ?? "0")} />
+                  <p className="text-xs text-muted-foreground">Bénéfice net</p>
                 </div>
               </CardContent>
             </Card>
@@ -245,17 +243,18 @@ export default function WarehouseReportPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Entrepôt</TableHead>
-                      <TableHead className="text-right">Ventes</TableHead>
-                      <TableHead className="text-right">Dépenses</TableHead>
+                      <TableHead className="text-right">Ventes (TTC)</TableHead>
+                      <TableHead className="text-right">Bénéfice brut</TableHead>
+                      {!motifNet && <TableHead className="text-right">Charges payées</TableHead>}
+                      {!motifNet && <TableHead className="text-right">Bénéfice net</TableHead>}
                       <TableHead className="text-right">Caisse (net)</TableHead>
                       <TableHead className="text-right">Valeur du stock</TableHead>
-                      <TableHead className="text-right">Résultat</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {report.warehouses.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                        <TableCell colSpan={motifNet ? 5 : 7} className="py-10 text-center text-muted-foreground">
                           Aucun entrepôt dans votre périmètre.
                         </TableCell>
                       </TableRow>
@@ -275,23 +274,58 @@ export default function WarehouseReportPage() {
                             </span>
                           </TableCell>
                           <TableCell className="text-right tabular-nums">
-                            {m(w.expenses_total)}
+                            {m(w.gross_profit)}
                           </TableCell>
+                          {!motifNet && (
+                            <TableCell className="text-right tabular-nums">
+                              {m(w.charges_total ?? "0")}
+                            </TableCell>
+                          )}
+                          {!motifNet && (
+                            <TableCell
+                              className={`text-right tabular-nums font-medium ${
+                                Number(w.net_profit) < 0 ? "text-destructive" : ""
+                              }`}
+                            >
+                              {m(w.net_profit ?? "0")}
+                            </TableCell>
+                          )}
                           <TableCell className="text-right tabular-nums">
                             {m(w.cash_net)}
                           </TableCell>
                           <TableCell className="text-right tabular-nums">
                             {m(w.stock_value)}
                           </TableCell>
-                          <TableCell
-                            className={`text-right tabular-nums font-medium ${
-                              Number(w.result) < 0 ? "text-destructive" : ""
-                            }`}
-                          >
-                            {m(w.result)}
-                          </TableCell>
                         </TableRow>
                       ))
+                    )}
+
+                    {sansEntrepot && (
+                      <TableRow className="text-muted-foreground">
+                        <TableCell>Sans entrepôt</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {ecart(sansEntrepot.sales_total)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {ecart(sansEntrepot.gross_profit)}
+                        </TableCell>
+                        {!motifNet && (
+                          <TableCell className="text-right tabular-nums">
+                            {ecart(sansEntrepot.charges_total)}
+                          </TableCell>
+                        )}
+                        {!motifNet && (
+                          <TableCell className="text-right tabular-nums">
+                            {ecart(sansEntrepot.net_profit)}
+                          </TableCell>
+                        )}
+                        <TableCell className="text-right tabular-nums">
+                          {ecart(sansEntrepot.cash_net)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {ecart(sansEntrepot.stock_value)}
+                        </TableCell>
+                      </TableRow>
                     )}
 
                     <TableRow className="border-t-2 bg-muted/40 font-semibold">
@@ -300,20 +334,27 @@ export default function WarehouseReportPage() {
                         {m(report.total.sales_total)}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
-                        {m(report.total.expenses_total)}
+                        {m(report.total.gross_profit)}
                       </TableCell>
+                      {!motifNet && (
+                        <TableCell className="text-right tabular-nums">
+                          {m(report.total.charges_total ?? "0")}
+                        </TableCell>
+                      )}
+                      {!motifNet && (
+                        <TableCell
+                          className={`text-right tabular-nums ${
+                            Number(report.total.net_profit) < 0 ? "text-destructive" : ""
+                          }`}
+                        >
+                          {m(report.total.net_profit ?? "0")}
+                        </TableCell>
+                      )}
                       <TableCell className="text-right tabular-nums">
                         {m(report.total.cash_net)}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
                         {m(report.total.stock_value)}
-                      </TableCell>
-                      <TableCell
-                        className={`text-right tabular-nums ${
-                          Number(report.total.result) < 0 ? "text-destructive" : ""
-                        }`}
-                      >
-                        {m(report.total.result)}
                       </TableCell>
                     </TableRow>
                   </TableBody>
@@ -321,15 +362,6 @@ export default function WarehouseReportPage() {
               </div>
             </CardContent>
           </Card>
-
-          {horsEntrepot !== 0 && (
-            <p className="text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">{m(horsEntrepot)}</span> de
-              ventes ne sont rattachées à aucun entrepôt et n&apos;entrent donc dans
-              aucune ligne : ventes anciennes, ou opérations d&apos;établissement. Elles
-              sont comptées dans le total.
-            </p>
-          )}
         </>
       )}
     </div>
