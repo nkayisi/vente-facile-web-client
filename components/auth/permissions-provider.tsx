@@ -36,7 +36,7 @@ interface PermissionsContextType {
   refreshPermissions: () => Promise<void>;
   /**
    * Relit les droits si cette réponse est un refus de périmètre
-   * (`consultation_seule`, `entrepot_inactif`, `stock_insuffisant`). Rend
+   * (`consultation_seule`, `entrepot_inactif`, `stock_insuffisant`, `lot_perime`). Rend
    * `true` quand elle a relu : l'écran peut alors recharger ce qu'il montre.
    */
   relireSiRefus: (reponse: Pick<ReponseRefusable, "success" | "code" | "errors">) => boolean;

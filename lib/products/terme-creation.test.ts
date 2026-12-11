@@ -52,4 +52,10 @@ describe("le lien vers la création", () => {
   it("rien pour un terme vide", () => {
     expect(lienCreationArticle("")).toBeNull();
   });
+
+  it("porte l'entrepôt du contexte, coché d'office à la création", () => {
+    expect(lienCreationArticle("Riz", { origine: "pos", entrepot: "w1" })).toBe(
+      "/dashboard/products/new?name=Riz&origine=pos&entrepot=w1"
+    );
+  });
 });

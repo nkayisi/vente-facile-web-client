@@ -60,7 +60,8 @@ import { useOrganization } from "@/components/auth/organization-checker";
 import { useCurrency } from "@/components/providers/currency-provider";
 import { formatPrice } from "@/lib/format";
 import { blendedUnitCost } from "@/lib/pricing";
-import { lireNombre, phraseDeRefus } from "@/lib/stock/nombres";
+import { jourISO, lireNombre, phraseDeRefus } from "@/lib/stock/nombres";
+import { exigerDatePeremption } from "@vente-facile/core";
 import {
   libelleCanal,
   rappelConditionnement,
@@ -269,23 +270,25 @@ export default function BulkSupplyPage() {
    * │                                                                        │
    * │ La feuille s'arrête à 300 lignes, et resserrer le périmètre la remet   │
    * │ à plat (toutes les quantités saisies sont perdues). On cherche donc    │
-   * │ dans TOUT le catalogue : un article déjà sur la feuille y est montré,  │
-   * │ un autre y est AJOUTÉ par sa propre ligne, lue au serveur, sans        │
-   * │ toucher à ce qui est déjà saisi.                                       │
+   * │ dans tous les articles DISPONIBLES dans l'entrepôt : un article déjà   │
+   * │ sur la feuille y est montré, un autre y est AJOUTÉ par sa propre       │
+   * │ ligne, lue au serveur, sans toucher à ce qui est déjà saisi.           │
    * └────────────────────────────────────────────────────────────────────────┘
    *
-   * ⚠ `full_catalog` : on approvisionne ce qu'on n'a pas encore (un gérant ne
-   *   voyait que les articles déjà stockés chez lui). ⚠ `track_inventory` : un
-   *   service n'a pas de stock, et la feuille le refuse.
+   * Un article que l'entrepôt ne vend pas n'est pas proposé : sa réception y
+   * serait refusée. ⚠ `track_inventory` : un service n'a pas de stock, et la
+   * feuille le refuse.
    */
+  const entrepotDeLaFeuille = new URLSearchParams(cle).get("warehouse") ?? "";
   const chercheArticle = useMemo(
     () =>
       jeton
         ? createProductSearchHandler(jeton, orgId, {
-            extraFilters: { full_catalog: true, track_inventory: true },
+            perimetre: { entrepot: entrepotDeLaFeuille },
+            extraFilters: { track_inventory: true },
           })
         : async () => [],
-    [jeton, orgId]
+    [jeton, orgId, entrepotDeLaFeuille]
   );
   const [surlignee, setSurlignee] = useState<string | null>(null);
   const [ajoute, setAjoute] = useState(false);
@@ -482,15 +485,29 @@ export default function BulkSupplyPage() {
   // La navigation est terminée dès que l'URL a changé.
   useEffect(() => setNavigue(false), [cle]);
 
-  const peutEnvoyer = retenues.length > 0 && illisibles.length === 0 && !envoie;
+  // Une ligne périssable sans date, ou datée du passé, ferait refuser toute la
+  // livraison par le serveur : on le dit avant l'envoi.
+  const aujourdhui = jourISO();
+  const sansDateValable = retenues.filter(({ ligne, s }) =>
+    exigerDatePeremption({
+      perissable: ligne.has_expiry_date,
+      peremption: s.peremption || null,
+      aujourdhui,
+    }) !== null
+  );
+
+  const peutEnvoyer =
+    retenues.length > 0 && illisibles.length === 0 && sansDateValable.length === 0 && !envoie;
 
   /** Pourquoi le bouton est fermé. Un bouton muet se lit comme une panne. */
   const motifFerme =
     illisibles.length > 0
       ? `${pluriel(illisibles.length, "ligne porte", "lignes portent")} une quantité illisible : ${accord(illisibles.length, "corrigez-la, sinon elle n'entrera", "corrigez-les, sinon elles n'entreront")} pas en stock.`
-      : retenues.length === 0
-        ? "Saisissez au moins une quantité."
-        : null;
+      : sansDateValable.length > 0
+        ? `${pluriel(sansDateValable.length, "article périssable attend", "articles périssables attendent")} une date de péremption valable.`
+        : retenues.length === 0
+          ? "Saisissez au moins une quantité."
+          : null;
 
   return (
     <PermissionGate
@@ -598,11 +615,17 @@ export default function BulkSupplyPage() {
                     onValueChange={() => {}}
                     onSelectOption={(o) => void trouverOuAjouter(o.value, o.label)}
                     onSearch={chercheArticle}
+                    resetKey={entrepotDeLaFeuille}
                     placeholder="Chercher ou ajouter un article"
                     searchPlaceholder="Nom, code ou code-barres"
                     emptyMessage="Aucun article suivi en stock ne correspond."
-                    emptyAction={(terme) => (
-                      <CreateProductSuggestion terme={terme} origine="appro" />
+                    emptyAction={(terme, r) => (
+                      <CreateProductSuggestion
+                        terme={terme}
+                        origine="appro"
+                        entrepot={entrepotDeLaFeuille}
+                        ailleurs={r.ailleurs}
+                      />
                     )}
                     disabled={ajoute}
                   />
@@ -919,22 +942,25 @@ function LigneFeuille({
         <div className="space-y-3 border-t pt-3">
           <div className="space-y-1.5">
             <Label htmlFor={`exp-${ligne.product}`}>
-              Date d&apos;expiration{" "}
+              Date de péremption{" "}
               {ligne.has_expiry_date ? "*" : "(optionnel)"}
             </Label>
             <Input
               id={`exp-${ligne.product}`}
               type="date"
               className="w-auto"
+              min={jourISO()}
               value={saisie.peremption}
               onChange={(e) => onChange({ peremption: e.target.value })}
               required={ligne.has_expiry_date}
+              aria-invalid={
+                exigerDatePeremption({
+                  perissable: ligne.has_expiry_date,
+                  peremption: saisie.peremption || null,
+                  aujourdhui: jourISO(),
+                }) !== null
+              }
             />
-            {ligne.has_expiry_date ? (
-              <p className="text-xs font-medium text-orange-600">
-                ⚠️ Ce produit est périssable, la date d&apos;expiration est obligatoire
-              </p>
-            ) : null}
           </div>
 
           {/* Report des prix sur la fiche produit : jamais coché d'avance, un

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { codeDeRefus, doitRelireLesDroits, messageDeRefus } from "./perimeter-refusal";
 
 describe("doitRelireLesDroits", () => {
-  it.each(["consultation_seule", "entrepot_inactif", "stock_insuffisant"])(
+  it.each(["consultation_seule", "entrepot_inactif", "stock_insuffisant", "lot_perime"])(
     "relit sur un refus %s, porté par le corps d'erreur",
     (code) => {
       expect(doitRelireLesDroits({ success: false, errors: { detail: "x", code } })).toBe(true);

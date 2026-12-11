@@ -76,6 +76,7 @@ import {
     FileText,
     CheckCircle2,
     XCircle,
+    Store,
 } from "lucide-react";
 import {
     getProducts,
@@ -86,10 +87,21 @@ import {
     downloadImportTemplate,
     importProducts,
     exportProducts,
+    getAvailabilitySummary,
     Product,
     ProductFilters,
     ImportResult,
 } from "@/actions/products.actions";
+import { useQuery } from "@tanstack/react-query";
+import { AUCUN_ENTREPOT_CHOISI, cochesInitiales } from "@vente-facile/core";
+import { ChoixEntrepots, type EntrepotCochable } from "@/components/shared/choix-entrepots";
+import { useEntrepots } from "@/hooks/use-entrepots";
+import { usePermissions } from "@/components/auth/permissions-provider";
+import {
+    DisponibiliteGroupeeDialog,
+    type ActionGroupee,
+} from "@/components/products/disponibilite-groupee-dialog";
+import { libelleEntrepot } from "@/lib/stock/entrepots";
 import { ExportMenu, type ExportTarget } from "@/components/shared/ExportMenu";
 import { formatApiErrorBody } from "@/lib/api/drf-error";
 import { cn } from "@/lib/utils";
@@ -112,6 +124,9 @@ export default function ProductsPage() {
     // State
   const { organization } = useOrganization();
     const [products, setProducts] = useState<Product[]>([]);
+    // Combien d'articles correspondent à la recherche HORS de la liste : la
+    // création n'est proposée que si c'est zéro.
+    const [ailleurs, setAilleurs] = useState<number | null>(null);
     const [categoriesCount, setCategoriesCount] = useState(0);
     const [brandsCount, setBrandsCount] = useState(0);
     const [unitsCount, setUnitsCount] = useState(0);
@@ -125,7 +140,14 @@ export default function ProductsPage() {
     const [selectedBrand, setSelectedBrand] = useState<string>("all");
     const [selectedBrandLabel, setSelectedBrandLabel] = useState<string>("");
     const [selectedStatus, setSelectedStatus] = useState<string>("all");
+    // La disponibilité : « all » (le défaut du membre), un entrepôt, ou
+    // « nulle_part » (le propriétaire : les articles qu'il reste à affecter).
+    const [selectedDispo, setSelectedDispo] = useState<string>("all");
     const [showFilters, setShowFilters] = useState(false);
+    const { membre, tous: entrepotsLisibles, actionnables, chargementListe } = useEntrepots({ liste: true });
+    const estProprietaire = membre?.role === "owner";
+    const [cochesImport, setCochesImport] = useState<string[] | null>(null);
+    const cochesDeLImport = cochesImport ?? cochesInitiales(actionnables);
 
     // Pagination
     const [currentPage, setCurrentPage] = useState(1);
@@ -133,6 +155,20 @@ export default function ProductsPage() {
     const [hasNext, setHasNext] = useState(false);
     const [hasPrevious, setHasPrevious] = useState(false);
     const [pageSize] = useState(20);
+
+    // La sélection de l'action groupée, bornée à la page affichée : elle se
+    // vide quand la liste change, sinon un geste porterait sur des articles
+    // qu'on ne voit plus.
+    const { hasPermission } = usePermissions();
+    const peutGererDispo = hasPermission("products.manage_availability");
+    const [selection, setSelection] = useState<string[]>([]);
+    // Le geste en cours, avec une COPIE de la sélection prise à l'ouverture :
+    // `onTermine` recharge la liste, qui vide la sélection, et le bilan du
+    // dialogue (« N articles ») lirait sinon zéro.
+    const [actionGroupee, setActionGroupee] = useState<{
+        action: ActionGroupee;
+        produits: string[];
+    } | null>(null);
 
     // Delete dialog
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -187,8 +223,9 @@ export default function ProductsPage() {
         const filters: ProductFilters = {
             page: currentPage,
             page_size: pageSize,
-            full_catalog: true,
         };
+        if (selectedDispo === "nulle_part") filters.disponibilite = "nulle_part";
+        else if (selectedDispo !== "all") filters.warehouse = selectedDispo;
 
         if (searchQuery) filters.search = searchQuery;
         if (selectedCategory && selectedCategory !== "all") filters.category = selectedCategory;
@@ -200,6 +237,8 @@ export default function ProductsPage() {
 
         if (result.success && result.data) {
             setProducts(result.data.results || []);
+            setSelection([]);
+            setAilleurs(result.data.ailleurs ?? null);
             setTotalCount(result.data.count || 0);
             setHasNext(result.data.next !== null);
             setHasPrevious(result.data.previous !== null);
@@ -208,7 +247,7 @@ export default function ProductsPage() {
         }
 
         setIsLoading(false);
-    }, [session?.accessToken, organization, currentPage, pageSize, searchQuery, selectedCategory, selectedBrand, selectedStatus]);
+    }, [session?.accessToken, organization, currentPage, pageSize, searchQuery, selectedCategory, selectedBrand, selectedStatus, selectedDispo]);
 
     useEffect(() => {
         fetchProducts();
@@ -245,11 +284,29 @@ export default function ProductsPage() {
         setSelectedCategory("all");
         setSelectedBrand("all");
         setSelectedStatus("all");
+        setSelectedDispo("all");
         setCurrentPage(1);
     };
 
-    const hasActiveFilters = searchQuery || selectedCategory !== "all" || selectedBrand !== "all" || selectedStatus !== "all";
-    const activeFilterCount = [selectedCategory !== "all", selectedBrand !== "all", selectedStatus !== "all"].filter(Boolean).length;
+    const hasActiveFilters = searchQuery || selectedCategory !== "all" || selectedBrand !== "all" || selectedStatus !== "all" || selectedDispo !== "all";
+    const activeFilterCount = [selectedCategory !== "all", selectedBrand !== "all", selectedStatus !== "all", selectedDispo !== "all"].filter(Boolean).length;
+    const libelleDispo =
+        selectedDispo === "nulle_part"
+            ? "Disponibles nulle part"
+            : entrepotsLisibles.find((e) => e.id === selectedDispo)?.name ?? "Entrepôt";
+
+    // Le compteur des articles à affecter : le propriétaire seul.
+    const resume = useQuery({
+        queryKey: ["assortiment-resume", organization?.id],
+        queryFn: async () => {
+            const r = await getAvailabilitySummary(session?.accessToken ?? "", organization?.id ?? "");
+            if (!r.success || !r.data) throw new Error(r.message);
+            return r.data;
+        },
+        enabled: Boolean(estProprietaire && session?.accessToken && organization?.id),
+        staleTime: 30 * 1000,
+    });
+    const aAffecter = resume.data?.nulle_part ?? 0;
 
     // Handle download template
     const handleDownloadTemplate = async () => {
@@ -344,9 +401,14 @@ export default function ProductsPage() {
          * emportait donc `setIsImporting(false)` avec lui, et le marchand
          * restait devant un bouton qui tourne sans fin, sans un mot.
          */
+        if (cochesDeLImport.length === 0) {
+            toast.error(AUCUN_ENTREPOT_CHOISI);
+            setIsImporting(false);
+            return;
+        }
         let result: Awaited<ReturnType<typeof importProducts>>;
         try {
-            result = await importProducts(session.accessToken, organization.id, importFile);
+            result = await importProducts(session.accessToken, organization.id, importFile, cochesDeLImport);
         } catch (erreur) {
             // Jamais silencieux : un jet ici désigne un défaut de serveur ou de
             // proxy, et cette ligne en est la seule trace.
@@ -425,6 +487,7 @@ export default function ProductsPage() {
     const resetImportDialog = () => {
         setImportFile(null);
         setImportResult(null);
+        setCochesImport(null);
         setImportDialogOpen(false);
     };
 
@@ -562,6 +625,43 @@ export default function ProductsPage() {
         [router]
     );
 
+    const idsDeLaPage = products.map((p) => p.id);
+    const toutLaPage = idsDeLaPage.length > 0 && idsDeLaPage.every((id) => selection.includes(id));
+    const colonnes: DataTableColumn<Product>[] =
+            peutGererDispo
+                ? [
+                      {
+                          id: "selection",
+                          className: "w-10",
+                          header: (
+                              <input
+                                  type="checkbox"
+                                  aria-label="Sélectionner les articles de la page"
+                                  className="size-4 accent-primary"
+                                  checked={toutLaPage}
+                                  onChange={() => setSelection(toutLaPage ? [] : idsDeLaPage)}
+                              />
+                          ),
+                          cell: (product) => (
+                              <input
+                                  type="checkbox"
+                                  aria-label={`Sélectionner ${product.name}`}
+                                  className="size-4 accent-primary"
+                                  checked={selection.includes(product.id)}
+                                  onChange={() =>
+                                      setSelection((s) =>
+                                          s.includes(product.id)
+                                              ? s.filter((x) => x !== product.id)
+                                              : [...s, product.id]
+                                      )
+                                  }
+                              />
+                          ),
+                      },
+                      ...productColumns,
+                  ]
+                : productColumns;
+
     return (
         <div className="space-y-4 lg:space-y-6">
             {/* Header */}
@@ -578,6 +678,16 @@ export default function ProductsPage() {
                         {hasActiveFilters ? "trouvé" : "au total"}
                         {hasActiveFilters && totalCount > 1 ? "s" : ""}
                     </p>
+                    {estProprietaire && aAffecter > 0 && selectedDispo !== "nulle_part" ? (
+                        <button
+                            type="button"
+                            onClick={() => { setSelectedDispo("nulle_part"); setCurrentPage(1); }}
+                            className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-2.5 py-1 text-xs font-medium text-foreground hover:bg-warning/20"
+                        >
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                            À affecter : {aAffecter}
+                        </button>
+                    ) : null}
                 </div>
                 <div className="flex flex-wrap gap-2">
                     <Button
@@ -742,6 +852,31 @@ export default function ProductsPage() {
                                         </div>
 
                                         <div className="space-y-1.5">
+                                            <label className="text-xs font-medium text-gray-500">Disponibilité</label>
+                                            <Select
+                                                value={selectedDispo}
+                                                onValueChange={(v) => { setSelectedDispo(v); setCurrentPage(1); }}
+                                            >
+                                                <SelectTrigger className="w-full">
+                                                    <SelectValue placeholder="Disponibilité" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="all">
+                                                        {estProprietaire ? "Tous les articles" : "Mes entrepôts"}
+                                                    </SelectItem>
+                                                    {entrepotsLisibles.map((e) => (
+                                                        <SelectItem key={e.id} value={e.id}>
+                                                            {libelleEntrepot(e, "lecture")}
+                                                        </SelectItem>
+                                                    ))}
+                                                    {estProprietaire ? (
+                                                        <SelectItem value="nulle_part">Disponibles nulle part</SelectItem>
+                                                    ) : null}
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+
+                                        <div className="space-y-1.5">
                                             <label className="text-xs font-medium text-gray-500">Statut</label>
                                             <Select value={selectedStatus} onValueChange={setSelectedStatus}>
                                                 <SelectTrigger className="w-full">
@@ -781,6 +916,14 @@ export default function ProductsPage() {
                                 </button>
                             </Badge>
                         )}
+                        {selectedDispo !== "all" && (
+                            <Badge variant="secondary" className="gap-1 pl-2 pr-1 py-1 bg-orange-50 text-orange-700 border border-orange-200">
+                                {libelleDispo}
+                                <button onClick={() => setSelectedDispo("all")} className="ml-1 hover:bg-orange-200 rounded-full p-0.5">
+                                    <X className="h-3 w-3" />
+                                </button>
+                            </Badge>
+                        )}
                         {selectedStatus !== "all" && (
                             <Badge variant="secondary" className="gap-1 pl-2 pr-1 py-1 bg-orange-50 text-orange-700 border border-orange-200">
                                 {selectedStatus === "active" ? "Actif" : "Inactif"}
@@ -801,8 +944,36 @@ export default function ProductsPage() {
                 </div>
             )}
 
+            {selection.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2">
+                    <span className="text-sm font-medium tabular-nums">
+                        {pluriel(selection.length, "article sélectionné", "articles sélectionnés")}
+                    </span>
+                    <span className="flex-1" />
+                    <Button size="sm" onClick={() => setActionGroupee({ action: "ajout", produits: [...selection] })}>
+                        <Store className="h-4 w-4" />
+                        Rendre disponible
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setActionGroupee({ action: "retrait", produits: [...selection] })}>
+                        Retirer
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setSelection([])}>
+                        Désélectionner
+                    </Button>
+                </div>
+            ) : null}
+
+            {actionGroupee ? (
+                <DisponibiliteGroupeeDialog
+                    action={actionGroupee.action}
+                    produits={actionGroupee.produits}
+                    onClose={() => setActionGroupee(null)}
+                    onTermine={() => void fetchProducts()}
+                />
+            ) : null}
+
             <ProductsDataTable<Product>
-                columns={productColumns}
+                columns={colonnes}
                 data={products}
                 isLoading={isLoading}
                 emptyMessage={hasActiveFilters ? "Aucun produit trouvé" : "Aucun produit"}
@@ -820,7 +991,7 @@ export default function ProductsPage() {
                             </Button>
                             {/* L'article cherché n'existe pas : on propose de le
                                 créer avec ce qui a déjà été tapé. */}
-                            <CreateProductSuggestion terme={searchQuery} />
+                            <CreateProductSuggestion terme={searchQuery} ailleurs={ailleurs} />
                         </div>
                     ) : (
                         <Link href="/dashboard/products/new">
@@ -886,6 +1057,10 @@ export default function ProductsPage() {
                 onReset={resetImportDialog}
                 onDownloadTemplate={handleDownloadTemplate}
                 isDownloadingTemplate={isDownloadingTemplate}
+                entrepots={actionnables}
+                coches={cochesDeLImport}
+                onCoches={setCochesImport}
+                chargementEntrepots={chargementListe}
             />
         </div>
     );
@@ -903,7 +1078,15 @@ function ImportDialog({
     onReset,
     onDownloadTemplate,
     isDownloadingTemplate,
+    entrepots,
+    coches,
+    onCoches,
+    chargementEntrepots,
 }: {
+    entrepots: readonly EntrepotCochable[];
+    coches: readonly string[];
+    onCoches: (ids: string[]) => void;
+    chargementEntrepots: boolean;
     open: boolean;
     onOpenChange: (open: boolean) => void;
     importFile: File | null;
@@ -1040,6 +1223,21 @@ function ImportDialog({
                                 {refusFichier && (
                                     <p className="text-sm text-red-500">{refusFichier}</p>
                                 )}
+                            </div>
+
+                            {/* Les articles CRÉÉS deviennent disponibles dans
+                                ces entrepôts ; une ligne écartée n'y touche pas. */}
+                            <div className="space-y-2">
+                                <label className="block text-sm font-medium text-gray-700">
+                                    Disponibles dans
+                                </label>
+                                <ChoixEntrepots
+                                    idPrefix="import-entrepot"
+                                    entrepots={entrepots}
+                                    coches={coches}
+                                    onChange={onCoches}
+                                    chargement={chargementEntrepots}
+                                />
                             </div>
                         </>
                     ) : (
@@ -1222,7 +1420,7 @@ function ImportDialog({
                             </Button>
                             <Button
                                 onClick={onImport}
-                                disabled={!importFile || isImporting}
+                                disabled={!importFile || isImporting || coches.length === 0}
                                 className="bg-orange-500 hover:bg-orange-600"
                             >
                                 {isImporting ? (

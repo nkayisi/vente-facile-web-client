@@ -42,6 +42,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useOrganization } from "@/components/auth/organization-checker";
 import { useSession } from "next-auth/react";
 import { roundQuantity } from "@/lib/packaging";
+import { exigerDatePeremption } from "@vente-facile/core";
 import { jourISO, lireNombreRequis } from "@/lib/stock/nombres";
 import {
   createGoodsReceipt,
@@ -56,6 +57,10 @@ type Saisie = {
   refusee: string;
   /** Coût réellement facturé. Prérempli au prix commandé. */
   cout: string;
+  /** Numéro de lot du fournisseur. Vide : le serveur en attribue un. */
+  lot: string;
+  /** Date de péremption (AAAA-MM-JJ), exigée pour un article périssable. */
+  peremption: string;
 };
 
 export function ReceiveGoodsDialog({
@@ -95,6 +100,8 @@ export function ReceiveGoodsDialog({
         recue: l.quantity_pending,
         refusee: "",
         cout: l.unit_price,
+        lot: "",
+        peremption: "",
       };
     }
     return initial;
@@ -164,6 +171,21 @@ export function ReceiveGoodsDialog({
         cout = lu.valeur;
       }
 
+      // La marchandise ACCEPTÉE entre en lot : un article périssable y exige
+      // sa date, jamais passée. Le serveur oppose la même règle à la
+      // validation ; la dire ici évite un brouillon qu'on ne pourra pas valider.
+      if (recue.valeur - refusee > 0) {
+        const refusDate = exigerDatePeremption({
+          perissable: Boolean(l.product_has_expiry_date),
+          peremption: s.peremption || null,
+          aujourdhui: jourISO(new Date()),
+        });
+        if (refusDate) {
+          refus[l.id] = refusDate.message;
+          continue;
+        }
+      }
+
       corps.push({
         purchase_order_item: l.id,
         product: l.product,
@@ -181,6 +203,8 @@ export function ReceiveGoodsDialog({
         quantity_rejected: String(roundQuantity(refusee)),
         unit_cost: String(cout),
         packaging_factor: l.packaging_factor ?? undefined,
+        batch_number: s.lot.trim() || undefined,
+        expiry_date: s.peremption || null,
       });
     }
     return { refus, corps };
@@ -298,6 +322,28 @@ export function ReceiveGoodsDialog({
                         inputMode="decimal"
                         value={saisies[l.id]?.cout ?? ""}
                         onChange={(e) => poser(l.id, "cout", e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`lot-${l.id}`}>N° de lot</Label>
+                      <Input
+                        id={`lot-${l.id}`}
+                        value={saisies[l.id]?.lot ?? ""}
+                        onChange={(e) => poser(l.id, "lot", e.target.value)}
+                        placeholder="Optionnel"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`peremption-${l.id}`}>
+                        Date de péremption{l.product_has_expiry_date ? " *" : ""}
+                      </Label>
+                      <Input
+                        id={`peremption-${l.id}`}
+                        type="date"
+                        min={jourISO(new Date())}
+                        value={saisies[l.id]?.peremption ?? ""}
+                        onChange={(e) => poser(l.id, "peremption", e.target.value)}
+                        required={Boolean(l.product_has_expiry_date)}
                       />
                     </div>
                   </div>

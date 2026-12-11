@@ -42,6 +42,8 @@ import { formatUnitQuantity, pluralizeUnit } from "@/lib/units";
 import { computeMargin } from "@/lib/pricing";
 import { formatFixedFr, formatNumberFr } from "@vente-facile/core";
 import { useOrganization } from "@/components/auth/organization-checker";
+import { DisponibiliteArticle } from "@/components/products/disponibilite-article";
+import { LotsArticle } from "@/components/stock/peremptions/lots-article";
 
 export default function ProductDetailPage() {
   const { data: session } = useSession();
@@ -495,6 +497,8 @@ export default function ProductDetailPage() {
           </CardContent>
         </Card>
 
+        <DisponibiliteArticle productId={product.id} suiviDuStock={product.track_inventory} />
+
         {/* Stock by Warehouse */}
         {product.track_inventory && product.stock_by_warehouse && product.stock_by_warehouse.length > 0 && (
           <Card>
@@ -546,6 +550,8 @@ export default function ProductDetailPage() {
             </CardContent>
           </Card>
         )}
+
+        {product.track_inventory && <LotsArticle productId={product.id} />}
       </div>
 
       {/* Delete Dialog */}

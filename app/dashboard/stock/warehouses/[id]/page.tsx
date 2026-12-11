@@ -32,22 +32,22 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { formatPrice, formatDecimal, formatNumber } from "@/lib/format";
+import { formatPrice, formatNumber } from "@/lib/format";
 import { StatValue } from "@/components/shared/StatValue";
 import { useOrganization } from "@/components/auth/organization-checker";
 import { usePermissions } from "@/components/auth/permissions-provider";
 import { WarehouseFormDialog } from "@/components/stock/warehouse-form-dialog";
 import { useEntrepots } from "@/hooks/use-entrepots";
+import { peutGererIci } from "@vente-facile/core";
+import { ArticlesEntrepot } from "@/components/stock/articles-entrepot";
 import { peutModifierEntrepot } from "@/lib/stock/entrepots";
 import {
   getWarehouse,
   getWarehouseStockSummary,
-  getStockByWarehouse,
   getStockLocations,
   createStockLocation,
   deleteWarehouse,
   Warehouse,
-  Stock,
   StockLocation,
   WarehouseStockSummary,
   CreateStockLocationData,
@@ -64,7 +64,6 @@ export default function WarehouseDetailPage() {
   const { organization } = useOrganization();
   const [warehouse, setWarehouse] = useState<Warehouse | null>(null);
   const [stockSummary, setStockSummary] = useState<WarehouseStockSummary | null>(null);
-  const [stocks, setStocks] = useState<Stock[]>([]);
   const [locations, setLocations] = useState<StockLocation[]>([]);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -79,6 +78,11 @@ export default function WarehouseDetailPage() {
   const proprietaire = isRole("owner");
   const peutModifier =
     membre !== null && peutModifierEntrepot(membre, hasPermission("warehouses.edit"), warehouseId);
+  const peutGererAssortiment = peutGererIci(
+    membre,
+    hasPermission("products.manage_availability") ? ["products.manage_availability"] : [],
+    warehouse,
+  );
   const [showCreateLocationDialog, setShowCreateLocationDialog] = useState(false);
   const [isCreatingLocation, setIsCreatingLocation] = useState(false);
   const [locationFormData, setLocationFormData] = useState<CreateStockLocationData>({
@@ -121,12 +125,6 @@ export default function WarehouseDetailPage() {
           );
           if (summaryResult.success && summaryResult.data) {
             setStockSummary(summaryResult.data);
-          }
-
-          // Fetch stocks
-          const stocksResult = await getStockByWarehouse(session.accessToken, org.id, warehouseId);
-          if (stocksResult.success && stocksResult.data) {
-            setStocks(stocksResult.data);
           }
 
           // Fetch locations
@@ -359,7 +357,7 @@ export default function WarehouseDetailPage() {
       <Tabs defaultValue="info" className="space-y-4">
         <TabsList>
           <TabsTrigger value="info">Informations</TabsTrigger>
-          <TabsTrigger value="stocks">Stock ({stocks.length})</TabsTrigger>
+          <TabsTrigger value="stocks">Articles</TabsTrigger>
           <TabsTrigger value="locations">Emplacements ({locations.length})</TabsTrigger>
         </TabsList>
 
@@ -423,77 +421,9 @@ export default function WarehouseDetailPage() {
           </Card>
         </TabsContent>
 
-        {/* Stocks Tab */}
+        {/* Les articles que cet entrepôt vend, avec ou sans stock, page par page. */}
         <TabsContent value="stocks" className="space-y-4">
-          {stocks.length === 0 ? (
-            <Card className="p-0">
-              <CardContent className="p-8 text-center">
-                <Package className="h-12 w-12 text-gray-300 mx-auto mb-4" />
-                <h3 className="text-lg font-medium text-gray-900 mb-2">Aucun stock</h3>
-                <p className="text-sm text-gray-500">
-                  Cet entrepôt ne contient aucun produit pour le moment.
-                </p>
-              </CardContent>
-            </Card>
-          ) : (
-            <Card className="p-0 overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead className="bg-gray-50 border-b">
-                    <tr>
-                      <th className="text-left text-xs font-medium text-gray-500 uppercase tracking-wider px-4 py-3">
-                        Produit
-                      </th>
-                      <th className="text-right text-xs font-medium text-gray-500 uppercase tracking-wider px-4 py-3">
-                        Quantité
-                      </th>
-                      <th className="text-right text-xs font-medium text-gray-500 uppercase tracking-wider px-4 py-3">
-                        Disponible
-                      </th>
-                      <th className="text-right text-xs font-medium text-gray-500 uppercase tracking-wider px-4 py-3">
-                        Coût moyen
-                      </th>
-                      <th className="text-right text-xs font-medium text-gray-500 uppercase tracking-wider px-4 py-3">
-                        Valeur
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {stocks.map(stock => (
-                      <tr key={stock.id} className="hover:bg-gray-50">
-                        <td className="px-4 py-3">
-                          <div>
-                            <p className="font-medium text-gray-900">{stock.product_name}</p>
-                            <p className="text-xs text-gray-500">{stock.product_sku}</p>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <span className="font-medium">
-                            {stock.stock_display?.trim() ||
-                              formatDecimal(stock.quantity)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <span className="font-medium text-green-600">
-                            {stock.available_display?.trim() ||
-                              formatDecimal(stock.available_quantity)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <span className="text-sm">{formatPrice(stock.avg_cost)}</span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <span className="font-medium">
-                            {formatPrice(stock.stock_value || "0")}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-          )}
+          <ArticlesEntrepot warehouseId={warehouseId} peutGerer={peutGererAssortiment} />
         </TabsContent>
 
         {/* Locations Tab */}

@@ -22,7 +22,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { AlertTriangle, Minus, Package, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, CalendarX, Minus, Package, Plus, Trash2 } from "lucide-react";
 
 import { Product } from "@/actions/products.actions";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,7 @@ import {
   frapperDansLaSaisie,
   quantiteApresRescan,
   quantiteInitiale,
+  quantitePerimee,
   rescanAuRepos,
   saisieDeQuantite,
   type EtatQuantite,
@@ -868,6 +869,15 @@ function QuantityPickerBody({
         <p className="flex items-center gap-1 text-[10px] text-slate-500">
           <Package className="h-2.5 w-2.5 shrink-0 text-slate-400" />
           <span className="truncate">Disponible : {availabilityLabel}</span>
+        </p>
+      ) : null}
+      {/* Le périmé est en rayon mais hors du disponible : il ne se vend pas. */}
+      {quantitePerimee(product) > 0 ? (
+        <p className="flex items-center gap-1 text-[10px] font-medium text-destructive tabular-nums">
+          <CalendarX className="h-2.5 w-2.5 shrink-0" />
+          <span className="truncate">
+            Périmé : {formatUnitQuantity(quantitePerimee(product), retailWord)}
+          </span>
         </p>
       ) : null}
 

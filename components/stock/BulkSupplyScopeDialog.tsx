@@ -41,7 +41,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { SearchableSelectAsync, type AsyncSearchResult } from "@/components/ui/searchable-select-async";
+import {
+  SearchableSelectAsync,
+  type AsyncSearchResult,
+  type ContexteDeRecherche,
+  type ResultatLu,
+} from "@/components/ui/searchable-select-async";
 import { CreateProductSuggestion } from "@/components/products/create-product-suggestion";
 import {
   createCategorySearchHandler,
@@ -116,19 +121,20 @@ export function BulkSupplyScopeDialog({
         : async () => [],
     [accessToken, organizationId]
   );
+  const entrepotDuPerimetre = perimetre.entrepot;
   const chercheArticle = useMemo(
     () =>
       accessToken
         ? createProductSearchHandler(accessToken, organizationId, {
-            // ⚠ `full_catalog` : on APPROVISIONNE ce qu'on n'a pas. Sans lui, un
-            //   gérant ne trouvait que les articles déjà stockés chez lui, donc
-            //   jamais une référence neuve. ⚠ `track_inventory` : la feuille
-            //   écarte les services, et un service choisi ici en disparaissait
-            //   sans un mot.
-            extraFilters: { full_catalog: true, track_inventory: true },
+            // Les articles DISPONIBLES dans l'entrepôt approvisionné, avec ou
+            // sans stock : une référence neuve qu'on y a rendue disponible se
+            // trouve. ⚠ `track_inventory` : la feuille écarte les services, et
+            // un service choisi ici en disparaissait sans un mot.
+            perimetre: { entrepot: entrepotDuPerimetre },
+            extraFilters: { track_inventory: true },
           })
         : async () => [],
-    [accessToken, organizationId]
+    [accessToken, organizationId, entrepotDuPerimetre]
   );
 
   // Un seul entrepôt accessible : il est proposé d'emblée. « Un choix unique
@@ -171,7 +177,8 @@ export function BulkSupplyScopeDialog({
               <Label>Entrepôt *</Label>
               <SearchableSelectAsync
                 value={perimetre.entrepot || undefined}
-                onValueChange={(value) => maj({ entrepot: value })}
+                // Un autre entrepôt ne vend pas forcément les articles choisis.
+                onValueChange={(value) => maj({ entrepot: value, articles: [] })}
                 onSearch={chercheEntrepot}
                 placeholder="Choisir l'entrepôt"
                 searchPlaceholder="Rechercher un entrepôt..."
@@ -234,9 +241,16 @@ export function BulkSupplyScopeDialog({
               valeurs={perimetre.articles}
               onChange={(articles) => maj({ articles })}
               onSearch={chercheArticle}
-              placeholder="Ajouter un article"
-              emptyAction={(terme) => (
-                <CreateProductSuggestion terme={terme} origine="appro" />
+              resetKey={perimetre.entrepot}
+              disabled={!perimetre.entrepot}
+              placeholder={perimetre.entrepot ? "Ajouter un article" : "Choisissez d'abord l'entrepôt"}
+              emptyAction={(terme, r) => (
+                <CreateProductSuggestion
+                  terme={terme}
+                  origine="appro"
+                  entrepot={perimetre.entrepot}
+                  ailleurs={r.ailleurs}
+                />
               )}
             />
           ) : null}
@@ -295,14 +309,18 @@ function ChoixMultiple({
   onSearch,
   placeholder,
   emptyAction,
+  resetKey,
+  disabled,
 }: {
   label: string;
   valeurs: OptionPerimetre[];
   onChange: (v: OptionPerimetre[]) => void;
-  onSearch: (q: string) => Promise<AsyncSearchResult>;
+  onSearch: (q: string, contexte?: ContexteDeRecherche) => Promise<AsyncSearchResult>;
   placeholder: string;
   /** Une recherche vide : proposer de créer l'article (les articles seuls). */
-  emptyAction?: (terme: string) => React.ReactNode;
+  emptyAction?: (terme: string, resultat: ResultatLu) => React.ReactNode;
+  resetKey?: string;
+  disabled?: boolean;
 }) {
   return (
     <div className="space-y-2">
@@ -317,6 +335,8 @@ function ChoixMultiple({
         onSearch={onSearch}
         placeholder={placeholder}
         emptyAction={emptyAction}
+        resetKey={resetKey}
+        disabled={disabled}
       />
       {valeurs.length > 0 ? (
         <div className="flex flex-wrap gap-2">

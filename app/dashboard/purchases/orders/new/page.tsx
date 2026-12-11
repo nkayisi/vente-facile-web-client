@@ -42,7 +42,7 @@ import { createMoneyHelpers } from "@/lib/currency";
 import { jourISO, lireNombreRequis } from "@/lib/stock/nombres";
 import { createPurchaseOrder } from "@/actions/purchases.actions";
 import { getSuppliers } from "@/actions/contacts.actions";
-import { getProducts } from "@/actions/products.actions";
+import { createProductSearchHandler } from "@/lib/product-search";
 import { useEntrepots } from "@/hooks/use-entrepots";
 import {
   getOrganizationCurrencies,
@@ -126,26 +126,21 @@ export default function NewPurchaseOrderPage() {
     [jeton, organization]
   );
 
-  const chercherArticles = useCallback(
-    async (q: string) => {
-      if (!jeton || !organization) return [];
-      const r = await getProducts(jeton, organization.id, {
-        search: q,
-        // ⚠ PAS de filtre `is_sellable` : un consommable ou une matière
-        // première s'achète sans jamais se vendre, et le borner les rendrait
-        // introuvables ici. C'est le défaut corrigé sur le mouvement de stock.
-        is_active: true,
-        // ⚠ `full_catalog` : on ACHÈTE ce qu'on n'a pas encore. Sans lui, un
-        //   gérant ne trouvait que les articles déjà stockés dans ses dépôts.
-        full_catalog: true,
-        page_size: 20,
-      });
-      return (r.data?.results ?? []).map((p) => ({
-        value: p.id,
-        label: p.sku ? `${p.name} (${p.sku})` : p.name,
-      }));
-    },
-    [jeton, organization]
+  // ⚠ PAS de filtre `is_sellable` : un consommable ou une matière première
+  // s'achète sans jamais se vendre, et le borner les rendrait introuvables ici.
+  // Avec un entrepôt de livraison, seuls ses articles DISPONIBLES : le serveur
+  // refuse la commande d'un article que cet entrepôt ne vend pas. Sans entrepôt
+  // (un brouillon), le défaut du membre, et le serveur ne contrôle rien.
+  const chercherArticles = useMemo(
+    () =>
+      jeton && organization
+        ? createProductSearchHandler(jeton, organization.id, {
+            perimetre: entrepot ? { entrepot } : { liste: true },
+            pageSize: 20,
+            formatLabel: (p) => (p.sku ? `${p.name} (${p.sku})` : p.name),
+          })
+        : async () => [],
+    [jeton, organization, entrepot]
   );
 
   const ajouterLigne = (product: string, nom: string) => {
@@ -351,6 +346,7 @@ export default function NewPurchaseOrderPage() {
               onValueChange={() => {}}
               onSelectOption={(o) => ajouterLigne(o.value, o.label)}
               onSearch={chercherArticles}
+              resetKey={entrepot}
               placeholder="Chercher un article…"
               searchPlaceholder="Nom ou code de l'article…"
               emptyMessage="Aucun article trouvé"

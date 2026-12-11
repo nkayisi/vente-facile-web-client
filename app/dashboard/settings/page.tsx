@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useSession } from "next-auth/react";
+import { FENETRE_PAR_DEFAUT } from "@vente-facile/core";
 import { toast } from "sonner";
 import { Store, Settings, Loader2, Save, Lock } from "lucide-react";
 
@@ -116,6 +117,7 @@ export default function GeneralSettingsPage() {
     receipt_paper_width: 58,
     show_loyalty_on_receipt: true,
     low_stock_threshold: 10,
+    expiry_warning_days: FENETRE_PAR_DEFAUT,
   });
   const [isLoadingSettings, setIsLoadingSettings] = useState(true);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
@@ -132,6 +134,7 @@ export default function GeneralSettingsPage() {
           receipt_paper_width: res.data.receipt_paper_width || 58,
           show_loyalty_on_receipt: res.data.show_loyalty_on_receipt,
           low_stock_threshold: res.data.low_stock_threshold,
+          expiry_warning_days: res.data.expiry_warning_days ?? FENETRE_PAR_DEFAUT,
         });
       }
     } catch (error) {
@@ -356,6 +359,23 @@ export default function GeneralSettingsPage() {
                   <p className="text-sm text-gray-500">
                     Alerte lorsque le stock d&apos;un produit descend en dessous de ce seuil
                   </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="expiry_warning_days">Prévenir avant la péremption (jours)</Label>
+                  <Input
+                    id="expiry_warning_days"
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={settingsForm.expiry_warning_days}
+                    onChange={(e) =>
+                      setSettingsForm({
+                        ...settingsForm,
+                        expiry_warning_days: Math.min(365, Math.max(1, parseInt(e.target.value) || 1)),
+                      })
+                    }
+                    className="max-w-xs"
+                  />
                 </div>
               </div>
 

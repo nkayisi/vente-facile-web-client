@@ -57,6 +57,8 @@ export interface PurchaseOrderItem {
   product: string;
   product_name?: string;
   product_sku?: string;
+  /** L'article est périssable : sa réception exige une date de péremption. */
+  product_has_expiry_date?: boolean;
   variant?: string | null;
   description?: string;
   quantity_ordered: string;

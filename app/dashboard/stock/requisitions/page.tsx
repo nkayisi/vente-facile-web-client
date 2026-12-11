@@ -18,7 +18,7 @@
  * main ce que `reorder_point` existe pour faire.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import {
@@ -57,6 +57,7 @@ import type { Product } from "@/actions/products.actions";
 import { SearchableSelectAsync } from "@/components/ui/searchable-select-async";
 import { CreateProductSuggestion } from "@/components/products/create-product-suggestion";
 import { createProductSearchHandler } from "@/lib/product-search";
+import { retenirArticles } from "@/lib/articles-trouves";
 import {
   ajouterAuBordereau,
   fusionnerProposition,
@@ -244,19 +245,21 @@ export default function RequisitionsPage() {
   const saisiesRefusees = nombreDeRefus(lignes);
 
   /**
-   * La recherche d'un article à AJOUTER, hors proposition : tout le catalogue,
-   * stock de l'entrepôt choisi. Sans `full_catalog`, un magasinier ne
-   * trouverait pas un article jamais reçu dans son dépôt - c'est-à-dire
-   * précisément celui qu'il vient demander.
+   * La recherche d'un article à AJOUTER, hors proposition : les articles
+   * DISPONIBLES dans l'entrepôt choisi, avec ou sans stock (un article jamais
+   * reçu est précisément celui qu'on vient demander), page par page.
+   *
+   * Les résultats s'ACCUMULENT : « Voir plus » ajoute une page, et l'article
+   * choisi dans la première doit rester retrouvable.
    */
-  const chercherArticle = useCallback(
-    async (terme: string) => {
-      if (!jeton || !organization || !entrepot) return [];
-      return createProductSearchHandler(jeton, organization.id, {
-        extraFilters: { full_catalog: true, warehouse: entrepot },
-        onResults: setTrouves,
-      })(terme);
-    },
+  const chercherArticle = useMemo(
+    () =>
+      jeton && organization
+        ? createProductSearchHandler(jeton, organization.id, {
+            perimetre: { entrepot },
+            onResults: (resultats) => setTrouves((avant) => retenirArticles(avant, resultats)),
+          })
+        : async () => [],
     [jeton, organization, entrepot]
   );
 
@@ -552,8 +555,13 @@ export default function RequisitionsPage() {
                   placeholder="Rechercher un article à demander…"
                   searchPlaceholder="Nom, SKU ou code-barres…"
                   emptyMessage="Aucun article ne correspond."
-                  emptyAction={(terme) => (
-                    <CreateProductSuggestion terme={terme} origine="requisition" />
+                  emptyAction={(terme, r) => (
+                    <CreateProductSuggestion
+                      terme={terme}
+                      origine="requisition"
+                      entrepot={entrepot}
+                      ailleurs={r.ailleurs}
+                    />
                   )}
                 />
               </div>

@@ -911,7 +911,7 @@ export default function ReportsPage() {
 
       {/* Secondary KPIs */}
       {summary && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 2xl:grid-cols-8 gap-4">
           <Card>
             <CardContent className="px-4">
               <p className="text-xs text-gray-500">Produits actifs</p>
@@ -936,6 +936,28 @@ export default function ReportsPage() {
               <StatValue value={String(summary.stock.out_of_stock_count)} color="text-red-600" />
             </CardContent>
           </Card>
+          <Link href="/dashboard/stock/peremptions" className="block">
+            <Card className="h-full transition-colors hover:bg-muted/40">
+              <CardContent className="px-4">
+                <p className="text-xs text-gray-500">Lots périmés</p>
+                <StatValue
+                  value={String(summary.stock.expired_count ?? 0)}
+                  color={(summary.stock.expired_count ?? 0) > 0 ? "text-red-600" : undefined}
+                />
+              </CardContent>
+            </Card>
+          </Link>
+          <Link href="/dashboard/stock/peremptions" className="block">
+            <Card className="h-full transition-colors hover:bg-muted/40">
+              <CardContent className="px-4">
+                <p className="text-xs text-gray-500">Péremption proche</p>
+                <StatValue
+                  value={String(summary.stock.expiring_soon_count)}
+                  color={summary.stock.expiring_soon_count > 0 ? "text-yellow-600" : undefined}
+                />
+              </CardContent>
+            </Card>
+          </Link>
           <Card>
             <CardContent className="px-4">
               <p className="text-xs text-gray-500">Clients</p>

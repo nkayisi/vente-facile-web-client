@@ -116,6 +116,8 @@ export interface OrganizationSettings {
   receipt_paper_width: number;
   show_loyalty_on_receipt: boolean;
   low_stock_threshold: number;
+  /** Prévenir N jours avant la péremption d'un lot (1 à 365, 30 par défaut). */
+  expiry_warning_days: number;
   created_at: string;
   updated_at: string;
 }

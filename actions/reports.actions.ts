@@ -47,7 +47,10 @@ export interface StockStats {
   total_stock_value: string;
   low_stock_count: number;
   out_of_stock_count: number;
+  /** Lots qui approchent de leur date, à la fenêtre de l'établissement. */
   expiring_soon_count: number;
+  /** Lots déjà périmés et encore en rayon. Absent d'un serveur antérieur. */
+  expired_count?: number;
 }
 
 export interface CashbookStats {

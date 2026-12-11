@@ -49,6 +49,8 @@ export {
   // Ce qui ferme « Encaisser » : le verrou d'inventaire d'abord, puis le
   // stock, dans l'ordre du serveur. Rien ne ferme l'AJOUT.
   lignesEnRupture,
+  quantitePerimee,
+  stockVendable,
   motifsEncaissement,
   panierServable,
   // La douchette : qu'est-ce qu'un scan, et ce qu'un re-scan fait pendant la

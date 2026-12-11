@@ -64,8 +64,11 @@ import { ChannelPriceBlock } from "@/components/products/channel-price-block";
 import { useCurrency } from "@/components/providers/currency-provider";
 import { blendedUnitCost } from "@/lib/pricing";
 import { formatPrice, formatDateTime, formatDecimal } from "@/lib/format";
+import { exigerDatePeremption } from "@vente-facile/core";
+import { jourISO } from "@/lib/stock/nombres";
 import { getProduct, Product } from "@/actions/products.actions";
 import { createProductSearchHandler } from "@/lib/product-search";
+import { retenirArticles } from "@/lib/articles-trouves";
 import { CreateProductSuggestion } from "@/components/products/create-product-suggestion";
 import {
   libelleCanal,
@@ -211,23 +214,17 @@ export default function MovementsPage() {
     loadLocations();
   }, [session?.accessToken, organization, formData.warehouse]);
 
-  const searchProducts = useCallback(
-    async (query: string) => {
-      if (!session?.accessToken || !organization) return [];
-      return createProductSearchHandler(session.accessToken, organization.id, {
-        extraFilters: {
-          full_catalog: true,
-        },
-        onResults: results => {
-          setProducts(prev => {
-            const existingIds = new Set(prev.map(p => p.id));
-            const newProducts = results.filter(p => !existingIds.has(p.id));
-            return newProducts.length > 0 ? [...prev, ...newProducts] : prev;
-          });
-        },
-      })(query);
-    },
-    [session?.accessToken, organization]
+  // Les articles DISPONIBLES dans l'entrepôt du mouvement, page par page.
+  const mouvementWarehouse = formData.warehouse;
+  const searchProducts = useMemo(
+    () =>
+      session?.accessToken && organization
+        ? createProductSearchHandler(session.accessToken, organization.id, {
+            perimetre: { entrepot: mouvementWarehouse },
+            onResults: results => setProducts(prev => retenirArticles(prev, results)),
+          })
+        : async () => [],
+    [session?.accessToken, organization, mouvementWarehouse]
   );
 
   /**
@@ -551,9 +548,16 @@ export default function MovementsPage() {
 
     // Vérifier si la date d'expiration est requise pour les produits périssables
     const isStockIn = ["purchase", "initial", "return_in", "transfer_in", "adjustment_in"].includes(formData.movement_type);
-    if (isStockIn && selectedProduct?.has_expiry_date && !formData.expiry_date) {
-      toast.error("La date d'expiration est obligatoire pour ce produit périssable");
-      return;
+    if (isStockIn) {
+      const refus = exigerDatePeremption({
+        perissable: Boolean(selectedProduct?.has_expiry_date),
+        peremption: formData.expiry_date || null,
+        aujourdhui: jourISO(),
+      });
+      if (refus) {
+        toast.error(refus.message);
+        return;
+      }
     }
 
     if (packagingFactor) {
@@ -1033,27 +1037,14 @@ export default function MovementsPage() {
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain px-6 pb-2">
-              <div className="space-y-2">
-              <Label htmlFor="product">Produit *</Label>
-              <SearchableSelectAsync
-                onSearch={searchProducts}
-                value={formData.product || undefined}
-                onValueChange={value => setFormData({ ...formData, product: value })}
-                placeholder="Sélectionner un produit"
-                searchPlaceholder="Rechercher un produit..."
-                emptyAction={(terme) => (
-                  <CreateProductSuggestion terme={terme} origine="mouvement" />
-                )}
-              />
-              </div>
-
               <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="warehouse">Entrepôt *</Label>
                 <SearchableSelectAsyncWithEmpty
                   value={formData.warehouse || null}
                   onValueChange={value =>
-                    setFormData({ ...formData, warehouse: value || "" })
+                    // Un autre entrepôt n'a pas forcément l'article choisi.
+                    setFormData({ ...formData, warehouse: value || "", product: "" })
                   }
                   onSearch={entrepots.chercher.action}
                   emptyLabel="-"
@@ -1083,6 +1074,30 @@ export default function MovementsPage() {
                   </SelectContent>
                 </Select>
               </div>
+              </div>
+
+              {/* L'entrepôt d'abord : il décide des articles proposés. Un
+                  article que cet entrepôt ne vend pas est refusé par le
+                  serveur, il n'est donc pas proposé. */}
+              <div className="space-y-2">
+              <Label htmlFor="product">Produit *</Label>
+              <SearchableSelectAsync
+                onSearch={searchProducts}
+                resetKey={formData.warehouse}
+                value={formData.product || undefined}
+                onValueChange={value => setFormData({ ...formData, product: value })}
+                placeholder={formData.warehouse ? "Sélectionner un produit" : "Choisissez d'abord l'entrepôt"}
+                searchPlaceholder="Rechercher un produit..."
+                disabled={!formData.warehouse}
+                emptyAction={(terme, r) => (
+                  <CreateProductSuggestion
+                    terme={terme}
+                    origine="mouvement"
+                    entrepot={formData.warehouse}
+                    ailleurs={r.ailleurs}
+                  />
+                )}
+              />
               </div>
 
               {/* Un bloc par canal : chacun porte sa quantité, ses deux prix et
@@ -1253,22 +1268,16 @@ export default function MovementsPage() {
 
                 <div className="space-y-2">
                   <Label htmlFor="expiry_date">
-                    Date d'expiration {selectedProduct?.has_expiry_date ? "*" : "(optionnel)"}
+                    Date de péremption {selectedProduct?.has_expiry_date ? "*" : "(optionnel)"}
                   </Label>
                   <Input
                     id="expiry_date"
                     type="date"
+                    min={jourISO()}
                     value={formData.expiry_date || ""}
                     onChange={e => setFormData({ ...formData, expiry_date: e.target.value })}
                     required={selectedProduct?.has_expiry_date}
                   />
-                  {selectedProduct?.has_expiry_date ? (
-                    <p className="text-xs text-orange-600 font-medium">
-                      ⚠️ Ce produit est périssable, la date d'expiration est obligatoire
-                    </p>
-                  ) : (
-                    <p className="text-xs text-gray-500">Pour les produits périssables uniquement</p>
-                  )}
                 </div>
               </div>
               )}

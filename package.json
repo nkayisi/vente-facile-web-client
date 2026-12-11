@@ -19,7 +19,8 @@
     "check:devises": "node scripts/check-devises.mjs",
     "check:exports": "node scripts/check-exports.mjs",
     "check:parrainage": "node scripts/check-parrainage.mjs",
-    "check:zxing": "node scripts/check-zxing.mjs"
+    "check:zxing": "node scripts/check-zxing.mjs",
+    "check:assortiment": "node scripts/check-assortiment.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
@@ -28,7 +29,7 @@
     "@sentry/nextjs": "^10.69.0",
     "@tanstack/react-query": "^5.90.20",
     "@tanstack/react-query-devtools": "^5.91.3",
-    "@vente-facile/core": "github:nkayisi/vente-facile-core#v0.9.7",
+    "@vente-facile/core": "github:nkayisi/vente-facile-core#v0.11.0",
     "axios": "^1.13.4",
     "barcode-detector": "3.2.3",
     "class-variance-authority": "^0.7.1",

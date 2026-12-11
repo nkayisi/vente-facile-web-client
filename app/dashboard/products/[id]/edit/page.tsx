@@ -25,6 +25,7 @@ import {
   DollarSign,
   Boxes,
   Settings,
+  Store,
   Save,
 } from "lucide-react";
 import { Organization } from "@/actions/organization.actions";
@@ -49,6 +50,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useCurrency } from "@/components/providers/currency-provider";
 import { useOrganization } from "@/components/auth/organization-checker";
+import { DisponibiliteArticle } from "@/components/products/disponibilite-article";
 
 export default function EditProductPage() {
   const { data: session } = useSession();
@@ -73,7 +75,7 @@ export default function EditProductPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [isFetchingData, setIsFetchingData] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [activeTab, setActiveTab] = useState<"general" | "pricing" | "stock" | "settings">("general");
+  const [activeTab, setActiveTab] = useState<"general" | "pricing" | "stock" | "dispo" | "settings">("general");
 
 
   // Fetch product and reference data
@@ -246,6 +248,7 @@ export default function EditProductPage() {
     { id: "general", label: "Général", icon: Package },
     { id: "pricing", label: "Prix", icon: DollarSign },
     { id: "stock", label: "Stock", icon: Boxes },
+    { id: "dispo", label: "Disponibilité", icon: Store },
     { id: "settings", label: "Options", icon: Settings },
   ] as const;
 
@@ -612,6 +615,11 @@ export default function EditProductPage() {
               )}
             </CardContent>
           </Card>
+        )}
+
+        {/* Disponibilité : des gestes immédiats, hors du bouton « Enregistrer ». */}
+        {activeTab === "dispo" && (
+          <DisponibiliteArticle productId={productId} suiviDuStock={formData.track_inventory ?? true} />
         )}
 
         {/* Settings Tab */}

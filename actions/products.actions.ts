@@ -152,6 +152,12 @@ export interface Product {
   attributes?: Record<string, string>;
   variants?: ProductVariant[];
   stock_quantity?: number | null;
+  /**
+   * Quantité en lots PÉRIMÉS dans l'entrepôt filtré (`?warehouse=`), en
+   * chaîne à trois décimales. Elle est comprise dans `stock_quantity` mais ne
+   * se vend pas (`lot_perime`). `null` hors d'un entrepôt unique.
+   */
+  stock_expired?: string | null;
   /** Emplacement (rayon, allée) dans l'entrepôt filtré (?warehouse=) */
   stock_location?: string | null;
   /** Nom de l'entrepôt du stock affiché */
@@ -214,9 +220,14 @@ export interface CreateProductData {
   is_active?: boolean;
   is_featured?: boolean;
   image?: File | null;
+  /**
+   * Les entrepôts où l'article sera DISPONIBLE, au moins un. Exigé à la
+   * création ; la modification passe par les gestes de disponibilité.
+   */
+  warehouses?: string[];
 }
 
-export interface UpdateProductData extends Partial<CreateProductData> { }
+export interface UpdateProductData extends Partial<Omit<CreateProductData, "warehouses">> { }
 
 export interface ProductFilters {
   search?: string;
@@ -227,11 +238,12 @@ export interface ProductFilters {
   is_featured?: boolean;
   in_stock?: boolean;
   /**
-   * Tous les produits de l'organisation, quel que soit l'entrepôt qui les
-   * stocke. Le comptoir l'emploie : tout le catalogue vendable s'y voit, le
-   * stock affiché restant celui de l'entrepôt passé dans `warehouse`.
+   * Le catalogue MOINS ce qui est disponible dans cet entrepôt : ce qu'on peut
+   * y ajouter. Exige le droit de gérer l'assortiment et un entrepôt d'action.
    */
-  full_catalog?: boolean;
+  hors_assortiment?: string;
+  /** `nulle_part` : les articles disponibles dans aucun entrepôt (propriétaire). */
+  disponibilite?: "nulle_part";
   /** Seulement les articles vendables (pas les consommables ni les matières). */
   is_sellable?: boolean;
   /** Seulement les articles suivis en stock : un service ne s'approvisionne pas. */
@@ -253,6 +265,12 @@ export interface PaginatedResponse<T> {
   next: string | null;
   previous: string | null;
   results: T[];
+  /**
+   * Une recherche DANS un entrepôt : combien d'articles y correspondent
+   * ailleurs, sans y être disponibles. « Créer cet article » n'est proposé
+   * que si c'est zéro.
+   */
+  ailleurs?: number;
 }
 
 // =============================================================================
@@ -289,8 +307,8 @@ export async function getProducts(
     if (filters?.is_featured !== undefined) params.append("is_featured", String(filters.is_featured));
     if (filters?.in_stock !== undefined) params.append("in_stock", String(filters.in_stock));
     if (filters?.track_inventory !== undefined) params.append("track_inventory", String(filters.track_inventory));
-    if (filters?.full_catalog !== undefined)
-      params.append("full_catalog", String(filters.full_catalog));
+    if (filters?.hors_assortiment) params.append("hors_assortiment", filters.hors_assortiment);
+    if (filters?.disponibilite) params.append("disponibilite", filters.disponibilite);
     if (filters?.is_sellable !== undefined)
       params.append("is_sellable", String(filters.is_sellable));
     if (filters?.ordering) params.append("ordering", filters.ordering);
@@ -529,9 +547,10 @@ export async function deleteProduct(
 /**
  * L'article d'un code scanné, sous la forme d'une carte du point de vente.
  *
- * Le serveur cherche le code-barres, celui d'une variante, puis le SKU ; il
- * rend le stock de l'entrepôt de la caisse (`warehouse`). `full_catalog` : le
- * comptoir vend tout le catalogue, comme sa grille.
+ * Le serveur cherche le code-barres, celui d'une variante, puis le SKU, parmi
+ * les articles DISPONIBLES dans l'entrepôt de la caisse (`warehouse`), stock de
+ * cet entrepôt compris. Un article qui existe ailleurs rend `ailleurs` : le
+ * comptoir le dit, sans jamais proposer de le créer.
  *
  * ⚠ Le code est ENCODÉ : un QR peut porter une adresse, donc des `&` et des
  * `?` qui couperaient la requête.
@@ -541,9 +560,11 @@ export async function searchProductByBarcode(
   organizationId: string,
   barcode: string,
   options: { warehouse?: string } = {}
-): Promise<ApiResponse<Product> & { introuvable?: boolean }> {
+): Promise<
+  ApiResponse<Product> & { introuvable?: boolean; ailleurs?: { id: string; name: string } }
+> {
   try {
-    const params = new URLSearchParams({ barcode, full_catalog: "true", sellable: "true" });
+    const params = new URLSearchParams({ barcode, sellable: "true" });
     if (options.warehouse) params.set("warehouse", options.warehouse);
     const response = await axios.get(`${API_BASE_URL}/products/search-barcode/?${params.toString()}`, {
       headers: getHeaders(accessToken, organizationId),
@@ -560,32 +581,14 @@ export async function searchProductByBarcode(
     if (corps?.code === "produit_introuvable") {
       return { success: false, introuvable: true, message: corps.detail };
     }
+    // L'article existe, mais pas dans l'entrepôt de la caisse.
+    if (corps?.code === "article_ailleurs") {
+      return { success: false, ailleurs: corps.article, message: corps.detail };
+    }
     console.error("[Products] Search barcode error:", corps || (error as Error)?.message);
     return {
       success: false,
       message: corps?.detail || corps?.error || "La recherche du code a échoué",
-    };
-  }
-}
-
-export async function getLowStockProducts(
-  accessToken: string,
-  organizationId: string
-): Promise<ApiResponse<Product[]>> {
-  try {
-    const response = await axios.get(`${API_BASE_URL}/products/low-stock/`, {
-      headers: getHeaders(accessToken, organizationId),
-    });
-
-    return {
-      success: true,
-      data: response.data,
-    };
-  } catch (error: unknown) {
-    console.error("[Products] Get low stock error:", getErrorBody(error) || (error as Error)?.message);
-    return {
-      success: false,
-      message: formatAxiosErrorMessage(error, "Erreur lors de la récupération des produits en stock bas"),
     };
   }
 }
@@ -1126,11 +1129,16 @@ export async function downloadImportTemplate(
 export async function importProducts(
   accessToken: string,
   organizationId: string,
-  file: File
+  file: File,
+  warehouses: string[]
 ): Promise<ApiResponse<ImportResult>> {
   try {
     const formData = new FormData();
     formData.append('file', file);
+    // Les articles CRÉÉS par le fichier deviennent disponibles dans ces
+    // entrepôts ; une ligne écartée (article déjà existant) n'y touche pas.
+    // Au moins un, exigé par le serveur.
+    for (const w of warehouses) formData.append('warehouses', w);
 
     const response = await axios.post(`${API_BASE_URL}/products/import/`, formData, {
       headers: {
@@ -1225,6 +1233,213 @@ export async function checkProductDuplicate(
     return {
       success: false,
       message: formatAxiosErrorMessage(error, "Erreur lors de la vérification des doublons"),
+    };
+  }
+}
+
+// =============================================================================
+// DISPONIBILITÉ (l'assortiment de chaque entrepôt)
+// =============================================================================
+
+/** Un entrepôt sur la fiche d'un article, dans le périmètre de lecture du membre. */
+export interface DisponibiliteEntrepot {
+  id: string;
+  name: string;
+  is_active: boolean;
+  disponible: boolean;
+  depuis: string | null;
+  /** Le membre peut rendre disponible ou retirer ICI (droit + entrepôt d'action actif). */
+  gerable: boolean;
+  /** Le stock de l'article dans cet entrepôt (chaîne décimale). */
+  stock: string;
+  /** Ce qui interdit le retrait, nommé : stock, réservé, transfert en route, inventaire. */
+  bloquants: Array<{ code: string; message: string }>;
+}
+
+export interface DisponibiliteArticle {
+  product: { id: string; name: string };
+  peut_gerer: boolean;
+  entrepots: DisponibiliteEntrepot[];
+  /** Disponible dans des entrepôts que le membre ne lit pas. */
+  autres: number;
+  nulle_part: boolean;
+}
+
+export interface RefusDeRetrait {
+  product: { id: string; name: string };
+  warehouse: { id: string; name: string };
+  code: string;
+  message: string;
+}
+
+export interface EvenementDisponibilite {
+  id: string;
+  action: "ajout" | "retrait";
+  action_label: string;
+  origine: string;
+  origine_label: string;
+  warehouse: { id: string; name: string };
+  user: string | null;
+  reference: string;
+  created_at: string;
+}
+
+function refusDuCorps(error: unknown) {
+  const corps = getErrorBody(error);
+  return {
+    message: formatAxiosErrorMessage(error, "Le geste n'a pas pu être enregistré"),
+    refus: (corps?.refus as RefusDeRetrait[] | undefined) ?? [],
+  };
+}
+
+export async function getProductAvailability(
+  accessToken: string,
+  organizationId: string,
+  productId: string
+): Promise<ApiResponse<DisponibiliteArticle>> {
+  try {
+    const response = await axios.get(`${API_BASE_URL}/products/${productId}/availability/`, {
+      headers: getHeaders(accessToken, organizationId),
+    });
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message: formatAxiosErrorMessage(error, "La disponibilité n'a pas pu être lue"),
+    };
+  }
+}
+
+export async function getProductAvailabilityHistory(
+  accessToken: string,
+  organizationId: string,
+  productId: string,
+  page = 1
+): Promise<ApiResponse<PaginatedResponse<EvenementDisponibilite>>> {
+  try {
+    const response = await axios.get(
+      `${API_BASE_URL}/products/${productId}/availability/history/?page=${page}`,
+      { headers: getHeaders(accessToken, organizationId) }
+    );
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message: formatAxiosErrorMessage(error, "L'historique n'a pas pu être lu"),
+    };
+  }
+}
+
+export async function makeProductAvailable(
+  accessToken: string,
+  organizationId: string,
+  productId: string,
+  warehouses: string[]
+): Promise<ApiResponse<DisponibiliteArticle & { ajoutes: number; deja: number }>> {
+  try {
+    const response = await axios.post(
+      `${API_BASE_URL}/products/${productId}/make-available/`,
+      { warehouses },
+      { headers: getHeaders(accessToken, organizationId) }
+    );
+    revalidatePath("/dashboard/products");
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return { success: false, message: refusDuCorps(error).message };
+  }
+}
+
+export async function withdrawProduct(
+  accessToken: string,
+  organizationId: string,
+  productId: string,
+  warehouses: string[]
+): Promise<
+  ApiResponse<DisponibiliteArticle & { retires: number; refus: RefusDeRetrait[] }> & {
+    refus?: RefusDeRetrait[];
+  }
+> {
+  try {
+    const response = await axios.post(
+      `${API_BASE_URL}/products/${productId}/withdraw/`,
+      { warehouses },
+      { headers: getHeaders(accessToken, organizationId) }
+    );
+    revalidatePath("/dashboard/products");
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    const { message, refus } = refusDuCorps(error);
+    return { success: false, message, refus };
+  }
+}
+
+/** Rend disponibles ou retire plusieurs articles (au plus 200) dans plusieurs entrepôts. */
+export async function bulkProductAvailability(
+  accessToken: string,
+  organizationId: string,
+  corps: { products: string[]; warehouses: string[]; action: "ajout" | "retrait" }
+): Promise<
+  ApiResponse<{
+    action: "ajout" | "retrait";
+    ajoutes?: number;
+    deja?: number;
+    retires?: number;
+    refus: RefusDeRetrait[];
+  }>
+> {
+  try {
+    const response = await axios.post(`${API_BASE_URL}/products/availability/bulk/`, corps, {
+      headers: getHeaders(accessToken, organizationId),
+    });
+    revalidatePath("/dashboard/products");
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return { success: false, message: refusDuCorps(error).message };
+  }
+}
+
+/** Le compteur des articles disponibles nulle part (propriétaire seul). */
+export async function getAvailabilitySummary(
+  accessToken: string,
+  organizationId: string
+): Promise<ApiResponse<{ nulle_part: number; nulle_part_non_suivis: number }>> {
+  try {
+    const response = await axios.get(`${API_BASE_URL}/products/availability/summary/`, {
+      headers: getHeaders(accessToken, organizationId),
+    });
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message: formatAxiosErrorMessage(error, "Le compteur n'a pas pu être lu"),
+    };
+  }
+}
+
+/** Les articles de `products` qui ne sont PAS disponibles dans `warehouse`. */
+export async function checkAvailability(
+  accessToken: string,
+  organizationId: string,
+  warehouse: string,
+  products: string[]
+): Promise<
+  ApiResponse<{
+    warehouse: { id: string; name: string };
+    indisponibles: Array<{ id: string; name: string }>;
+    peut_gerer_ici: boolean;
+  }>
+> {
+  try {
+    const params = new URLSearchParams({ warehouse, products: products.join(",") });
+    const response = await axios.get(
+      `${API_BASE_URL}/products/availability/check/?${params.toString()}`,
+      { headers: getHeaders(accessToken, organizationId) }
+    );
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message: formatAxiosErrorMessage(error, "La disponibilité n'a pas pu être vérifiée"),
     };
   }
 }

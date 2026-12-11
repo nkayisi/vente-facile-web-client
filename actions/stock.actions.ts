@@ -101,24 +101,61 @@ export interface Stock {
   last_movement_at?: string;
 }
 
+/** `perime`, `bientot`, `ok`, `sans_date` : les valeurs du serveur et du noyau. */
+export type EtatLot = "perime" | "bientot" | "ok" | "sans_date";
+
 export interface StockBatch {
   id: string;
   product: string;
   product_name: string;
+  product_sku?: string;
   variant?: string | null;
+  variant_name?: string | null;
   warehouse: string;
   warehouse_name: string;
+  warehouse_is_active?: boolean;
+  location?: string | null;
+  location_name?: string | null;
   batch_number: string;
   quantity: string;
   /** Restant du lot en unité de détail nommée : « 240 bouteilles » */
   quantity_display?: string;
   cost_price: string;
-  manufacturing_date?: string;
-  expiry_date?: string;
+  manufacturing_date?: string | null;
+  /** Un JOUR « AAAA-MM-JJ », jamais à lire par `new Date(...)`. */
+  expiry_date?: string | null;
   is_expired: boolean;
-  days_until_expiry?: number;
+  days_until_expiry?: number | null;
+  /** À la fenêtre de l'établissement (`expiry_warning_days`). */
+  etat?: EtatLot;
   received_at: string;
   notes?: string;
+}
+
+/** La part sans date d'un article périssable dans un entrepôt. */
+export interface PartSansDate {
+  product: string;
+  product_name: string;
+  product_sku: string;
+  variant: string | null;
+  variant_name: string | null;
+  warehouse: string;
+  warehouse_name: string;
+  warehouse_is_active: boolean;
+  quantity: string;
+  quantity_display: string;
+  stock: string;
+  stock_display: string;
+}
+
+export interface FiltresLots {
+  etat?: EtatLot;
+  warehouse?: string;
+  product?: string;
+  category?: string;
+  search?: string;
+  page?: number;
+  page_size?: number;
 }
 
 export type MovementType =
@@ -304,6 +341,11 @@ export interface CreateWarehouseData {
   manager?: string | null;
   is_default?: boolean;
   is_active?: boolean;
+  /**
+   * L'assortiment du nouvel entrepôt : vide (le défaut), ou la copie de celui
+   * d'un autre entrepôt, appliquée dans la même écriture que la création.
+   */
+  assortiment_initial?: { mode: "vide" } | { mode: "copie"; depuis: string };
 }
 
 export interface CreateStockLocationData {
@@ -727,6 +769,29 @@ export async function updateWarehouse(
 }
 
 /**
+ * Copier l'assortiment d'un autre entrepôt dans celui-ci. AJOUTE seulement :
+ * copier ne retire jamais rien de l'entrepôt qu'on complète.
+ */
+export async function copyWarehouseAssortment(
+  accessToken: string,
+  organizationId: string,
+  warehouseId: string,
+  depuis: string
+): Promise<ApiResponse<{ ajoutes: number }>> {
+  try {
+    const response = await axios.post(
+      `${API_BASE_URL}/warehouses/${warehouseId}/assortment/copy/`,
+      { depuis },
+      { headers: getHeaders(accessToken, organizationId) }
+    );
+    revalidatePath(`/dashboard/stock/warehouses/${warehouseId}`);
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return refus(error, "L'assortiment n'a pas pu être copié");
+  }
+}
+
+/**
  * Supprimer un entrepôt : le propriétaire seul, et le serveur NOMME ce qui
  * bloque (principal, stock restant, session ouverte, transfert en route,
  * inventaire en cours, seul entrepôt actif d'un membre).
@@ -992,31 +1057,159 @@ export async function getLowStock(
   }
 }
 
-export async function getExpiringBatches(
-  accessToken: string,
-  organizationId: string,
-  days: number = 30
-): Promise<ApiResponse<StockBatch[]>> {
-  try {
-    const response = await axios.get(
-      `${API_BASE_URL}/stocks/expiring/?days=${days}`,
-      { headers: getHeaders(accessToken, organizationId) }
-    );
-
-    const data = Array.isArray(response.data)
-      ? response.data
-      : response.data.results || [];
-
-    return { success: true, data };
-  } catch (error: unknown) {
-    console.error("[stock] Get expiring batches error:", getErrorBody(error) || (error as Error)?.message);
-    return { success: false, message: "Erreur lors de la récupération des lots expirants" };
-  }
-}
-
 // =============================================================================
 // STOCK BATCH ACTIONS
 // =============================================================================
+
+function parametresDesLots(filtres: FiltresLots = {}) {
+  const params = new URLSearchParams();
+  if (filtres.etat) params.append("etat", filtres.etat);
+  if (filtres.warehouse) params.append("warehouse", filtres.warehouse);
+  if (filtres.product) params.append("product", filtres.product);
+  if (filtres.category) params.append("category", filtres.category);
+  if (filtres.search) params.append("search", filtres.search);
+  if (filtres.page) params.append("page", String(filtres.page));
+  if (filtres.page_size) params.append("page_size", String(filtres.page_size));
+  return params;
+}
+
+/** Les lots qui portent une quantité, filtrés par état (page « Péremptions »). */
+export async function getLots(
+  accessToken: string,
+  organizationId: string,
+  filtres: FiltresLots = {}
+): Promise<ApiResponse<PaginatedResponse<StockBatch>>> {
+  try {
+    const params = parametresDesLots(filtres);
+    params.append("porteurs", "true");
+    const response = await axios.get(`${API_BASE_URL}/stock-batches/?${params.toString()}`, {
+      headers: getHeaders(accessToken, organizationId),
+    });
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return refus(error, "Impossible de lire les lots.");
+  }
+}
+
+/** Un lot, pour ouvrir la page sur lui depuis une alerte (`?lot=`). */
+export async function getLot(
+  accessToken: string,
+  organizationId: string,
+  id: string
+): Promise<ApiResponse<StockBatch>> {
+  try {
+    const response = await axios.get(`${API_BASE_URL}/stock-batches/${id}/`, {
+      headers: getHeaders(accessToken, organizationId),
+    });
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return refus(error, "Ce lot est introuvable.");
+  }
+}
+
+/** La part sans date de chaque article périssable. */
+export async function getPartsSansDate(
+  accessToken: string,
+  organizationId: string,
+  filtres: FiltresLots = {}
+): Promise<ApiResponse<PaginatedResponse<PartSansDate>>> {
+  try {
+    const params = parametresDesLots({ ...filtres, etat: undefined });
+    const response = await axios.get(`${API_BASE_URL}/stock-batches/sans-date/?${params.toString()}`, {
+      headers: getHeaders(accessToken, organizationId),
+    });
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return refus(error, "Impossible de lire la marchandise sans date.");
+  }
+}
+
+export interface LigneDatation {
+  expiry_date: string;
+  quantity: string;
+  batch_number?: string;
+}
+
+/** « Renseigner les dates » : range une marchandise sans date en lots datés. */
+export async function daterMarchandise(
+  accessToken: string,
+  organizationId: string,
+  corps: { product: string; variant?: string | null; warehouse: string; lignes: LigneDatation[] }
+): Promise<ApiResponse<StockBatch[]>> {
+  try {
+    const response = await axios.post(`${API_BASE_URL}/stock-batches/dater/`, corps, {
+      headers: getHeaders(accessToken, organizationId),
+    });
+    revalidatePath("/dashboard/stock/peremptions");
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return refus(error, "Les dates n'ont pas pu être enregistrées.");
+  }
+}
+
+/** Corrige la date ou le numéro d'un lot. `expiry_date: null` retire la date. */
+export async function corrigerLot(
+  accessToken: string,
+  organizationId: string,
+  id: string,
+  corps: { expiry_date?: string | null; batch_number?: string; motif?: string }
+): Promise<ApiResponse<StockBatch>> {
+  try {
+    const response = await axios.patch(`${API_BASE_URL}/stock-batches/${id}/corriger/`, corps, {
+      headers: getHeaders(accessToken, organizationId),
+    });
+    revalidatePath("/dashboard/stock/peremptions");
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return refus(error, "La correction n'a pas pu être enregistrée.");
+  }
+}
+
+/** Retire un lot du rayon (mouvement `expired` sur CE lot, pris exactement). */
+export async function retirerLot(
+  accessToken: string,
+  organizationId: string,
+  lot: Pick<StockBatch, "id" | "product" | "variant" | "warehouse">,
+  quantite: string,
+  notes?: string
+): Promise<ApiResponse<StockMovement>> {
+  try {
+    const response = await axios.post(
+      `${API_BASE_URL}/stock-movements/`,
+      {
+        product: lot.product,
+        ...(lot.variant ? { variant: lot.variant } : {}),
+        warehouse: lot.warehouse,
+        batch: lot.id,
+        movement_type: "expired",
+        quantity: quantite,
+        ...(notes ? { notes } : {}),
+      },
+      { headers: getHeaders(accessToken, organizationId) }
+    );
+    revalidatePath("/dashboard/stock/peremptions");
+    return { success: true, data: response.data };
+  } catch (error: unknown) {
+    return refus(error, "Le lot n'a pas pu être retiré.");
+  }
+}
+
+/** Le document des lots de l'onglet affiché (`etat=sans_date` : par article). */
+export async function exportLots(
+  accessToken: string,
+  organizationId: string,
+  format: ExportFormat,
+  filtres: FiltresLots = {}
+): Promise<ExportFile> {
+  return fetchExportFile("/stock-batches/export/", accessToken, organizationId, format, {
+    etat: filtres.etat,
+    warehouse: filtres.warehouse,
+    product: filtres.product,
+    category: filtres.category,
+    search: filtres.search,
+    porteurs: "true",
+  });
+}
 
 export async function getStockBatches(
   accessToken: string,

@@ -74,6 +74,7 @@ import {
   Gift,
   ScanBarcode,
   Lock,
+  CalendarX,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
@@ -116,6 +117,8 @@ import {
   addableLoose as coreAddableLoose,
   addableSealed as coreAddableSealed,
   lignesEnRupture,
+  quantitePerimee,
+  stockVendable,
   candidatsDuScan,
   etatDeLaCarte,
   libelleDuBandeau,
@@ -135,7 +138,7 @@ import {
   type LigneStockee,
 } from "@/lib/pos";
 import { versArticleDeCarte } from "@/lib/pos/carte-produit";
-import { casseDeTitre, getPackaging } from "@vente-facile/core";
+import { PAS_DISPONIBLE_ICI, casseDeTitre, getPackaging } from "@vente-facile/core";
 import { verrousDeLaCaisse, type ReponseVerrous } from "@/lib/stock/verrous-caisse";
 import { jourISO } from "@/lib/stock/nombres";
 import { unpackStock } from "@/actions/stock.actions";
@@ -430,15 +433,16 @@ const CATALOGUE_PAR_PAGE = 50;
 const TAILLE_RECHERCHE_CLIENTS = 20;
 
 /**
- * Le catalogue du comptoir : TOUT le vendable de l'organisation, le stock
- * annoté étant celui de l'entrepôt de la caisse. ⚠ Plus de `in_stock` : un
- * article à zéro doit se trouver, pour être chiffré sur une proforma.
+ * Le catalogue du comptoir : le vendable DISPONIBLE dans l'entrepôt de la
+ * caisse, stock de cet entrepôt annoté. ⚠ Pas de `in_stock` : un article
+ * disponible à zéro doit se trouver, pour être chiffré sur une proforma. Un
+ * article que l'entrepôt ne vend pas n'y paraît pas : le serveur refuserait
+ * la vente.
  */
 function filtresCatalogue(warehouse: string | undefined, page: number) {
   return {
     is_active: true,
     is_sellable: true,
-    full_catalog: true,
     page,
     page_size: CATALOGUE_PAR_PAGE,
     ...(warehouse ? { warehouse } : {}),
@@ -482,6 +486,11 @@ export default function POSPage() {
   const [searchResults, setSearchResults] = useState<Product[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const searchDebounceRef = useRef<NodeJS.Timeout | null>(null);
+  // Chaque frappe (et le panier qui vide la recherche) ouvre une nouvelle
+  // génération : une réponse d'une génération passée, recherche ou « Voir
+  // plus », arrive trop tard et ne touche plus à rien. Sans elle, la page 2
+  // de « co » s'ajoutait sous les résultats de « coca ».
+  const generationRecherche = useRef(0);
   // Produit dont le sélecteur de quantité est ouvert depuis la grille.
   const [qtyPickerProductId, setQtyPickerProductId] = useState<string | null>(null);
   /**
@@ -495,6 +504,18 @@ export default function POSPage() {
   const [articleScanne, setArticleScanne] = useState<Product | null>(null);
   /** Le dernier code scanné qu'aucun article ne porte : on propose de le créer. */
   const [codeIntrouvable, setCodeIntrouvable] = useState<string | null>(null);
+  /**
+   * Le dernier code scanné dont l'article existe AILLEURS : il n'est pas
+   * disponible dans l'entrepôt de la caisse. On le dit, sans rien proposer :
+   * le comptoir ne gère pas l'assortiment.
+   */
+  const [articleAilleurs, setArticleAilleurs] = useState<{ code: string; nom: string } | null>(null);
+  /** Combien d'articles correspondent à la recherche HORS de cet entrepôt. */
+  const [searchAilleurs, setSearchAilleurs] = useState<number | null>(null);
+  // La recherche aussi se lit page par page : elle ne s'arrête pas à la première.
+  const [searchPage, setSearchPage] = useState(1);
+  const [searchHasMore, setSearchHasMore] = useState(false);
+  const [searchTotal, setSearchTotal] = useState(0);
   const [cameraOuverte, setCameraOuverte] = useState(false);
   // Ligne de panier dont le sélecteur est ouvert (édition), par id produit.
   const [editingLineProductId, setEditingLineProductId] = useState<string | null>(null);
@@ -730,10 +751,10 @@ export default function POSPage() {
     loadCustomerLoyalty();
   }, [session?.accessToken, organization?.id, selectedCustomer]);
 
-  // Get available stock for a product (considering what's already in cart)
-  const getAvailableStock = (product: Product) => {
-    return product.stock_quantity ?? 0;
-  };
+  // Le stock qu'une ligne du panier peut atteindre : le VENDABLE, part périmée
+  // retirée. Le stock brut laissait corriger une ligne au-delà de ce que
+  // « Encaisser » accepte, et le refus n'arrivait qu'au panier.
+  const getAvailableStock = (product: Product) => stockVendable(product);
 
   /** Les verrous d'inventaire de l'entrepôt de la caisse, article par article. */
   const verrous = useMemo(
@@ -871,6 +892,10 @@ export default function POSPage() {
     }
 
     flashAdded(product.id);
+    // La recherche en vol ne reviendra plus : sa roue s'arrête ici.
+    generationRecherche.current += 1;
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    setIsSearching(false);
     setSearchQuery("");
     setSearchResults([]);
   };
@@ -950,6 +975,35 @@ export default function POSPage() {
     if (result.success && result.data) {
       setProducts(vendables(result.data.results));
       setProductsHasMore(Boolean(result.data.next));
+    }
+  };
+
+  /** La page suivante de la RECHERCHE, ajoutée sous ses résultats. */
+  const loadMoreSearch = async () => {
+    const terme = searchQuery.trim();
+    if (!session?.accessToken || !organization || !terme || isLoadingMoreProducts) return;
+    const generation = generationRecherche.current;
+    setIsLoadingMoreProducts(true);
+    try {
+      const suivante = searchPage + 1;
+      const result = await getProducts(session.accessToken, organization.id, {
+        ...filtresCatalogue(currentSession?.warehouse || undefined, suivante),
+        search: terme,
+      });
+      if (generation !== generationRecherche.current) return;
+      if (result.success && result.data) {
+        const suite = vendables(result.data.results);
+        setSearchResults((avant) => {
+          const deja = new Set(avant.map((p) => p.id));
+          return [...avant, ...suite.filter((p) => !deja.has(p.id))];
+        });
+        setSearchPage(suivante);
+        setSearchHasMore(Boolean(result.data.next));
+      } else {
+        toast.error(result.message || "Impossible de charger la suite de la recherche");
+      }
+    } finally {
+      setIsLoadingMoreProducts(false);
     }
   };
 
@@ -1844,6 +1898,7 @@ export default function POSPage() {
 
   // Recherche backend des produits avec debounce
   const handleProductSearch = useCallback((query: string) => {
+    const generation = ++generationRecherche.current;
     setSearchQuery(query);
 
     if (searchDebounceRef.current) {
@@ -1866,10 +1921,17 @@ export default function POSPage() {
         ...filtresCatalogue(currentSession?.warehouse || undefined, 1),
         search: query,
       });
+      if (generation !== generationRecherche.current) return;
       if (result.success && result.data) {
         setSearchResults(vendables(result.data.results));
+        setSearchAilleurs(result.data.ailleurs ?? null);
+        setSearchPage(1);
+        setSearchHasMore(Boolean(result.data.next));
+        setSearchTotal(result.data.count ?? 0);
       } else {
         setSearchResults([]);
+        setSearchAilleurs(null);
+        setSearchHasMore(false);
         toast.error(result.message || "Erreur lors de la recherche des produits");
       }
       setIsSearching(false);
@@ -1896,7 +1958,13 @@ export default function POSPage() {
       });
       if (r.success && r.data) {
         setCodeIntrouvable(null);
+        setArticleAilleurs(null);
         setArticleScanne(r.data);
+      } else if (r.ailleurs) {
+        // L'article existe, dans un autre entrepôt : ni saisie, ni création.
+        setArticleScanne(null);
+        setCodeIntrouvable(null);
+        setArticleAilleurs({ code, nom: r.ailleurs.name });
       } else if (r.introuvable && secours.length > 0) {
         // Le code lu n'existe pas : on essaie le suivant (le champ entier,
         // quand la rafale a perdu sa tête) avant de proposer une création.
@@ -1904,6 +1972,7 @@ export default function POSPage() {
         await rechercherCode(suivant, reste);
       } else if (r.introuvable) {
         setArticleScanne(null);
+        setArticleAilleurs(null);
         setCodeIntrouvable(code);
       } else {
         toast.error(r.message || "La recherche du code a échoué");
@@ -2041,7 +2110,13 @@ export default function POSPage() {
               Aucun article ne porte le code <strong className="font-mono">{codeIntrouvable}</strong>.
             </span>
             <span className="flex items-center gap-2">
-              <CreateProductSuggestion terme={codeIntrouvable} scanne origine="pos" />
+              <CreateProductSuggestion
+                terme={codeIntrouvable}
+                scanne
+                origine="pos"
+                entrepot={currentSession?.warehouse || undefined}
+                ailleurs={0}
+              />
               <Button
                 type="button"
                 variant="ghost"
@@ -2055,6 +2130,28 @@ export default function POSPage() {
           </div>
         )}
 
+        {articleAilleurs && (
+          <div
+            role="status"
+            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+          >
+            <span>
+              <strong>{articleAilleurs.nom}</strong>{" "}
+              <span className="font-mono text-muted-foreground">({articleAilleurs.code})</span> :{" "}
+              {PAS_DISPONIBLE_ICI}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setArticleAilleurs(null)}
+              aria-label="Fermer"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
+
         {/* Products Grid */}
         <div className="flex-1 overflow-y-auto">
           {isSearching ? (
@@ -2064,17 +2161,30 @@ export default function POSPage() {
             </div>
           ) : searchQuery.trim() && displayedProducts.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 text-center">
-              <p className="text-gray-500">Aucun produit trouvé</p>
-              {/* La création s'ouvre dans un nouvel onglet : le panier reste là. */}
-              <CreateProductSuggestion terme={searchQuery} origine="pos" />
+              {(searchAilleurs ?? 0) > 0 ? (
+                // L'article existe ailleurs : jamais de création (ce serait un
+                // doublon), et jamais de bouton : le comptoir ne gère pas
+                // l'assortiment.
+                <p className="text-gray-500">{PAS_DISPONIBLE_ICI}</p>
+              ) : (
+                <>
+                  <p className="text-gray-500">Aucun produit trouvé</p>
+                  {/* La création s'ouvre dans un nouvel onglet : le panier reste là. */}
+                  <CreateProductSuggestion
+                    terme={searchQuery}
+                    origine="pos"
+                    entrepot={currentSession?.warehouse || undefined}
+                    ailleurs={searchAilleurs}
+                  />
+                </>
+              )}
             </div>
           ) : !searchQuery.trim() && products.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full gap-2 px-6 text-center">
               <Package className="h-10 w-10 text-gray-300" />
-              <p className="font-medium text-gray-600">Aucun article vendable</p>
+              <p className="font-medium text-gray-600">Aucun article vendable dans cet entrepôt</p>
               <p className="max-w-md text-sm text-gray-500">
-                Le catalogue ne porte aucun article actif et vendable. Créez-en un, ou
-                rendez-le vendable depuis sa fiche, pour le proposer ici.
+                Rendez des articles disponibles dans cet entrepôt depuis leur fiche.
               </p>
             </div>
           ) : (
@@ -2115,6 +2225,8 @@ export default function POSPage() {
                 const stockOverlayLabel = libelleDuBandeau(carte, true);
                 const locationLabel = lieuDeLArticle(carte, product.warehouse_name);
                 const nomAffiche = casseDeTitre(product.name);
+                // Compris dans le stock du bandeau, mais il ne se vend pas.
+                const perime = quantitePerimee(product);
 
                 // Prix par canal. Un produit vendu en gros seul n'a pas de prix
                 // de détail : afficher le sien donnerait « 0 FC ». « par » et
@@ -2242,6 +2354,12 @@ export default function POSPage() {
                             Inventaire {lockReference}
                           </p>
                         )}
+                        {perime > 0 && (
+                          <p className="truncate text-[10px] font-medium text-red-700 tabular-nums">
+                            <CalendarX className="mr-0.5 inline h-2.5 w-2.5 -translate-y-px" />
+                            {formatQuantity(perime)} {perime < 2 ? "périmé" : "périmés"}
+                          </p>
+                        )}
                         <p
                           className="truncate text-[10px] text-slate-600"
                           title={product.category_name || undefined}
@@ -2333,6 +2451,20 @@ export default function POSPage() {
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   ) : null}
                   Afficher {CATALOGUE_PAR_PAGE} articles de plus
+                </Button>
+              ) : null}
+              {searchQuery.trim() && searchHasMore ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mx-auto mt-1 h-10 tabular-nums"
+                  disabled={isLoadingMoreProducts}
+                  onClick={loadMoreSearch}
+                >
+                  {isLoadingMoreProducts ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : null}
+                  Voir plus ({searchResults.length} sur {searchTotal})
                 </Button>
               ) : null}
             </div>

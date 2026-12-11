@@ -32,7 +32,10 @@ import {
   Boxes,
   ShoppingBasket,
   SlidersHorizontal,
+  CalendarClock,
 } from "lucide-react";
+import { dateFrDuJour, joursRestants, phraseJoursRestants } from "@vente-facile/core";
+import { jourISO } from "@/lib/stock/nombres";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -58,7 +61,7 @@ import { ActionTile } from "@/components/shared/ActionTile";
 import {
   deleteWarehouse,
   getLowStock,
-  getExpiringBatches,
+  getLots,
   getStockMovements,
   getStocks,
   Warehouse,
@@ -79,7 +82,14 @@ export default function StockPage() {
   const { organization } = useOrganization();
   const [stocks, setStocks] = useState<Stock[]>([]);
   const [lowStockItems, setLowStockItems] = useState<Stock[]>([]);
-  const [expiringBatches, setExpiringBatches] = useState<StockBatch[]>([]);
+  // Les lots périmés d'abord, puis ceux qui approchent de leur date. Le compte
+  // vient du SERVEUR : la liste n'en garde que les premiers.
+  const [peremptions, setPeremptions] = useState<{
+    perimes: StockBatch[];
+    bientot: StockBatch[];
+    nbPerimes: number;
+    nbBientot: number;
+  }>({ perimes: [], bientot: [], nbPerimes: 0, nbBientot: 0 });
   const [recentMovements, setRecentMovements] = useState<StockMovement[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -122,11 +132,12 @@ export default function StockPage() {
         if (organization) {
           const org = organization;
 
-          const [stocksResult, lowStockResult, expiringResult, movementsResult] =
+          const [stocksResult, lowStockResult, perimesResult, bientotResult, movementsResult] =
             await Promise.all([
               getStocks(session.accessToken, org.id),
               getLowStock(session.accessToken, org.id),
-              getExpiringBatches(session.accessToken, org.id, 30),
+              getLots(session.accessToken, org.id, { etat: "perime", page_size: 4 }),
+              getLots(session.accessToken, org.id, { etat: "bientot", page_size: 4 }),
               getStockMovements(session.accessToken, org.id, { page_size: 10 }),
             ]);
 
@@ -136,9 +147,12 @@ export default function StockPage() {
           if (lowStockResult.success && lowStockResult.data) {
             setLowStockItems(lowStockResult.data);
           }
-          if (expiringResult.success && expiringResult.data) {
-            setExpiringBatches(expiringResult.data);
-          }
+          setPeremptions({
+            perimes: perimesResult.data?.results ?? [],
+            bientot: bientotResult.data?.results ?? [],
+            nbPerimes: perimesResult.data?.count ?? 0,
+            nbBientot: bientotResult.data?.count ?? 0,
+          });
           if (movementsResult.success && movementsResult.data) {
             setRecentMovements(movementsResult.data.results || []);
           }
@@ -209,7 +223,9 @@ export default function StockPage() {
   const safeStocks = Array.isArray(stocks) ? stocks : [];
   const safeWarehouses = Array.isArray(warehouses) ? warehouses : [];
   const safeLowStock = Array.isArray(lowStockItems) ? lowStockItems : [];
-  const safeExpiring = Array.isArray(expiringBatches) ? expiringBatches : [];
+  const lotsAffiches = [...peremptions.perimes, ...peremptions.bientot].slice(0, 4);
+  const aPeremptions = peremptions.nbPerimes + peremptions.nbBientot > 0;
+  const aujourdhui = jourISO();
 
   const warehouseQuota = subscriptionStatus?.quotas?.warehouses;
   const warehouseLimit = warehouseQuota?.limit;
@@ -366,6 +382,13 @@ export default function StockPage() {
           {/* ⚠ Une RÉQUISITION n'achète rien et ne bouge aucun stock : elle dit
               « il nous manque ceci ». Elle est ici parce que c'est devant le
               rayon qu'on la constate, pas dans un écran d'achats. */}
+          <ActionTile
+            href="/dashboard/stock/peremptions"
+            title="Péremptions"
+            description="Lots périmés et à surveiller"
+            icon={CalendarClock}
+            accent="amber"
+          />
           <ActionTile
             href="/dashboard/stock/requisitions"
             title="Réquisitions"
@@ -556,7 +579,7 @@ export default function StockPage() {
         <div className="flex flex-col gap-5">
 
           {/* Alerts */}
-          {(safeLowStock.length > 0 || safeExpiring.length > 0) && (
+          {(safeLowStock.length > 0 || aPeremptions) && (
             <div className="space-y-4">
               {safeLowStock.length > 0 && (
                 <Card>
@@ -595,49 +618,62 @@ export default function StockPage() {
                 </Card>
               )}
 
-              {safeExpiring.length > 0 && (
+              {aPeremptions && (
                 <Card>
                   <CardHeader>
                     <CardTitle className="text-sm flex items-center gap-2">
-                      <AlertTriangle className="h-4 w-4 text-red-500" />
-                      Lots expirants ({safeExpiring.length})
+                      <CalendarClock className="h-4 w-4 text-red-500" />
+                      Péremptions
                     </CardTitle>
+                    <div className="flex flex-wrap gap-1.5">
+                      {peremptions.nbPerimes > 0 && (
+                        <Badge variant="destructive">
+                          {peremptions.nbPerimes} {peremptions.nbPerimes < 2 ? "lot périmé" : "lots périmés"}
+                        </Badge>
+                      )}
+                      {peremptions.nbBientot > 0 && (
+                        <Badge variant="outline" className="border-warning text-warning">
+                          {peremptions.nbBientot} bientôt
+                        </Badge>
+                      )}
+                    </div>
                   </CardHeader>
                   <CardContent className="pt-0">
                     <div className="space-y-2">
-                      {safeExpiring.slice(0, 4).map(batch => (
-                        <div
-                          key={batch.id}
-                          className="flex items-center justify-between p-2 bg-red-50 rounded-lg"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="font-medium text-sm truncate">{batch.product_name}</p>
-                            <p className="text-xs text-gray-500">Lot: {batch.batch_number}</p>
-                          </div>
-                          <div className="text-right ml-2">
-                            <p className="font-semibold text-red-600 text-sm">
-                              {batch.days_until_expiry}j
-                            </p>
-                            {/* Un lot suit une date, pas un emballage : rien n'y
-                                dit combien de ses unités sont encore scellées.
-                                Le serveur nomme donc l'unité de détail sans
-                                annoncer de contenants. */}
-                            {batch.quantity_display?.trim() && (
-                              <p className="text-xs text-gray-500">
-                                {batch.quantity_display}
+                      {lotsAffiches.map(lot => {
+                        const reste = lot.expiry_date ? joursRestants(lot.expiry_date, aujourdhui) : null;
+                        const perime = lot.etat === "perime";
+                        return (
+                          <Link
+                            key={lot.id}
+                            href={`/dashboard/stock/peremptions?lot=${lot.id}`}
+                            className={`flex items-center justify-between gap-2 rounded-lg p-2 ${
+                              perime ? "bg-red-50" : "bg-amber-50"
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="font-medium text-sm truncate">{lot.product_name}</p>
+                              <p className="text-xs text-gray-500 truncate">
+                                {lot.warehouse_name} · Lot {lot.batch_number}
                               </p>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                      {safeExpiring.length > 4 && (
-                        <Link
-                          href="/dashboard/stock/stock-levels"
-                          className="block text-center text-sm text-red-600 hover:underline pt-1"
-                        >
-                          Voir tous →
-                        </Link>
-                      )}
+                            </div>
+                            <div className="ml-2 shrink-0 text-right">
+                              <p className={`text-sm font-semibold tabular-nums ${perime ? "text-red-600" : "text-amber-700"}`}>
+                                {dateFrDuJour(lot.expiry_date)}
+                              </p>
+                              {reste !== null && (
+                                <p className="text-xs text-gray-500">{phraseJoursRestants(reste)}</p>
+                              )}
+                            </div>
+                          </Link>
+                        );
+                      })}
+                      <Link
+                        href="/dashboard/stock/peremptions"
+                        className="block text-center text-sm text-red-600 hover:underline pt-1"
+                      >
+                        Voir les péremptions →
+                      </Link>
                     </div>
                   </CardContent>
                 </Card>

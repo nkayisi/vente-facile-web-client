@@ -16,6 +16,21 @@ describe("formatApiErrorBody", () => {
     expect(message).not.toContain("session_d_un_autre");
   });
 
+  it("lit la phrase d'un refus d'assortiment, jamais ses articles comme des champs", () => {
+    const message = formatApiErrorBody(
+      {
+        detail: "L'article « Huile » n'est pas disponible dans l'entrepôt « Nord ».",
+        code: "article_indisponible",
+        articles: [{ id: "p1", name: "Huile" }],
+        entrepot: { id: "w1", name: "Nord" },
+      },
+      "repli",
+    );
+    expect(message).toBe("L'article « Huile » n'est pas disponible dans l'entrepôt « Nord ».");
+    expect(message).not.toContain("articles");
+    expect(message).not.toContain("entrepot");
+  });
+
   it("garde le nom du champ sur une erreur ordinaire, sans code", () => {
     expect(
       formatApiErrorBody({ earn_percent: ["Un nombre valide est requis."] }, "repli"),

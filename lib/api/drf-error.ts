@@ -118,10 +118,13 @@ function parseBodyField(data: Record<string, unknown>, key: string, fallback: st
  * │ champs, ces clés faisaient lire au marchand « code : session_d_un_autre » │
  * │ - un identifiant technique là où une phrase l'attendait.                 │
  * │ `fields` accompagne un refus « réservé au propriétaire » : c'est la      │
- * │ liste des champs en cause, pas un message.                               │
+ * │ liste des champs en cause, pas un message. `articles`, `entrepot` et     │
+ * │ `refus` accompagnent un refus d'assortiment : ils nomment ce qui est     │
+ * │ refusé pour qu'un écran propose « Rendre disponible ici », la phrase     │
+ * │ étant déjà dans `detail`.                                                │
  * └──────────────────────────────────────────────────────────────────────────┘
  */
-const CLES_HORS_CHAMPS = new Set(["code", "fields"]);
+const CLES_HORS_CHAMPS = new Set(["code", "fields", "articles", "entrepot", "refus"]);
 
 /** Le code nommé d'un refus, posé au premier niveau ou sous `detail`. */
 export function codeDuCorps(data: unknown): string | undefined {

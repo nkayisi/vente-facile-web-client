@@ -1,7 +1,7 @@
 "use client";
 
 import { messageDeRefus } from "@/lib/perimeter-refusal";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
@@ -56,6 +56,7 @@ import { toast } from "sonner";
 import { formatPrice, formatDate } from "@/lib/format";
 import { getProduct, Product } from "@/actions/products.actions";
 import { createProductSearchHandler } from "@/lib/product-search";
+import { retenirArticles } from "@/lib/articles-trouves";
 import {
   getPackaging,
   formatPackagedSplit,
@@ -349,20 +350,18 @@ export default function AdjustmentsPage() {
    * │ chiffre dont l'un peut mentir, c'est un de trop.                       │
    * └────────────────────────────────────────────────────────────────────────┘
    */
-  const searchProducts = useCallback(
-    async (query: string) => {
-      if (!session?.accessToken || !organization) return [];
-      return createProductSearchHandler(session.accessToken, organization.id, {
-        onResults: results => {
-          setProducts(prev => {
-            const existingIds = new Set(prev.map(p => p.id));
-            const newProducts = results.filter(p => !existingIds.has(p.id));
-            return newProducts.length > 0 ? [...prev, ...newProducts] : prev;
-          });
-        },
-      })(query);
-    },
-    [session?.accessToken, organization]
+  // Les articles DISPONIBLES dans l'entrepôt ajusté, page par page : le
+  // serveur refuse d'ajuster un article que cet entrepôt ne vend pas.
+  const ajustementWarehouse = formData.warehouse;
+  const searchProducts = useMemo(
+    () =>
+      session?.accessToken && organization
+        ? createProductSearchHandler(session.accessToken, organization.id, {
+            perimetre: { entrepot: ajustementWarehouse },
+            onResults: results => setProducts(prev => retenirArticles(prev, results)),
+          })
+        : async () => [],
+    [session?.accessToken, organization, ajustementWarehouse]
   );
 
   /**
@@ -870,6 +869,7 @@ export default function AdjustmentsPage() {
                 <>
                   <SearchableSelectAsync
                     onSearch={searchProducts}
+                    resetKey={formData.warehouse}
                     value={newItem.product || undefined}
                     onValueChange={value => {
                       setNewItem({

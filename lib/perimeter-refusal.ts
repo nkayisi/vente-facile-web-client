@@ -47,6 +47,8 @@ export const CODES_QUI_RELISENT_LES_DROITS: ReadonlySet<string> = new Set([
   "consultation_seule",
   "entrepot_inactif",
   "stock_insuffisant",
+  // Un lot vient de passer sa date : le catalogue affiché ne le sait pas encore.
+  "lot_perime",
 ]);
 
 /** Le code nommé d'un refus, qu'il voyage seul ou dans le corps d'erreur. */

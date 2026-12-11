@@ -45,6 +45,7 @@ import { SearchableSelectAsyncWithEmpty } from "@/components/ui/searchable-selec
 import { createCustomerSearchHandler } from "@/lib/select-search-handlers";
 import { CreateProductSuggestion } from "@/components/products/create-product-suggestion";
 import { createProductSearchHandler } from "@/lib/product-search";
+import { retenirArticles } from "@/lib/articles-trouves";
 import { useCurrency } from "@/components/providers/currency-provider";
 import { createMoneyHelpers } from "@/lib/currency";
 import { createQuotation } from "@/actions/sales.actions";
@@ -126,17 +127,21 @@ export function QuotationDialog({
   // │                                                                        │
   // │ La boîte chargeait les 200 premiers articles et filtrait dans le       │
   // │ navigateur : au-delà, un article existant était introuvable, et la    │
-  // │ proposition « Créer » aurait fait naître son doublon. Un devis ne      │
-  // │ réserve rien : tout le catalogue vendable se propose (`full_catalog`), │
-  // │ comme au comptoir.                                                     │
+  // │ proposition « Créer » aurait fait naître son doublon. Seuls les        │
+  // │ articles vendables DISPONIBLES dans l'entrepôt du devis se proposent : │
+  // │ le serveur refuse un devis qui en porte un autre.                     │
   // └────────────────────────────────────────────────────────────────────────┘
+  //
+  // Les résultats s'ACCUMULENT : « Voir plus » ajoute une page, et l'article
+  // choisi dans la première doit rester retrouvable.
   const chercherProduit = useMemo(
     () =>
       createProductSearchHandler(accessToken, organizationId, {
-        extraFilters: { full_catalog: true, is_sellable: true },
-        onResults: setProduits,
+        perimetre: { entrepot },
+        extraFilters: { is_sellable: true },
+        onResults: (resultats) => setProduits((avant) => retenirArticles(avant, resultats)),
       }),
-    [accessToken, organizationId]
+    [accessToken, organizationId, entrepot]
   );
 
   // Le client se cherche au serveur lui aussi : la boîte en chargeait 200, et
@@ -295,11 +300,18 @@ export function QuotationDialog({
               value={choixProduit || undefined}
               onValueChange={ajouter}
               onSearch={chercherProduit}
-              placeholder="Rechercher un article…"
+              resetKey={entrepot}
+              disabled={!entrepot}
+              placeholder={entrepot ? "Rechercher un article…" : "Choisissez d'abord l'entrepôt"}
               searchPlaceholder="Nom, SKU ou code-barres…"
               emptyMessage="Aucun article ne correspond."
-              emptyAction={(terme) => (
-                <CreateProductSuggestion terme={terme} origine="devis" />
+              emptyAction={(terme, r) => (
+                <CreateProductSuggestion
+                  terme={terme}
+                  origine="devis"
+                  entrepot={entrepot}
+                  ailleurs={r.ailleurs}
+                />
               )}
             />
           </div>

@@ -30,6 +30,9 @@ import {
 import { ProductImageField } from "@/components/products/product-image-field";
 import { useCurrency } from "@/components/providers/currency-provider";
 import { useOrganization } from "@/components/auth/organization-checker";
+import { ChoixEntrepots } from "@/components/shared/choix-entrepots";
+import { useEntrepots } from "@/hooks/use-entrepots";
+import { AUCUN_ENTREPOT_CHOISI, cochesInitiales } from "@vente-facile/core";
 
 /**
  * Création d'un produit.
@@ -65,7 +68,15 @@ export default function NewProductPage() {
   const nomPrerempli = (searchParams.get("name") ?? "").trim();
   const codePrerempli = (searchParams.get("barcode") ?? "").trim();
   const origine = searchParams.get("origine");
+  // L'entrepôt du contexte (une caisse, une feuille…) : coché d'office.
+  const entrepotDuContexte = searchParams.get("entrepot");
   const { currency: defaultCurrency } = useCurrency();
+  // Où l'article sera disponible : ses entrepôts d'action, au moins un. Tant
+  // que personne n'a touché aux cases, la règle du noyau décide de ce qui est
+  // coché (rien, l'entrepôt du contexte, ou le seul entrepôt gérable).
+  const { actionnables: gerables, chargementListe } = useEntrepots({ liste: true });
+  const [cochesChoisies, setCochesChoisies] = useState<string[] | null>(null);
+  const coches = cochesChoisies ?? cochesInitiales(gerables, entrepotDuContexte);
 
   const { organization } = useOrganization();
   const [isLoading, setIsLoading] = useState(false);
@@ -156,6 +167,7 @@ export default function NewProductPage() {
     if ((formData.cost_price ?? 0) < 0) {
       newErrors.cost_price = "Le prix d'achat ne peut pas être négatif";
     }
+    if (coches.length === 0) newErrors.warehouses = AUCUN_ENTREPOT_CHOISI;
     Object.assign(newErrors, validateSellingSetup(formData));
 
     setErrors(newErrors);
@@ -180,6 +192,7 @@ export default function NewProductPage() {
       units_per_package: isPackaged ? formData.units_per_package || null : null,
       wholesale_price: isPackaged ? formData.wholesale_price || null : null,
       package_cost_price: isPackaged ? formData.package_cost_price || null : null,
+      warehouses: coches,
     };
 
     const result = await createProduct(session.accessToken, organization.id, payload);
@@ -385,6 +398,31 @@ export default function NewProductPage() {
             currencySymbol={defaultCurrency.symbol}
           />
         )}
+
+        {/* ---------------------------------------------------------------- */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Disponible dans</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ChoixEntrepots
+              entrepots={gerables}
+              coches={coches}
+              chargement={chargementListe}
+              erreur={errors.warehouses}
+              onChange={(ids) => {
+                setCochesChoisies(ids);
+                if (errors.warehouses) {
+                  setErrors((prev) => {
+                    const next = { ...prev };
+                    delete next.warehouses;
+                    return next;
+                  });
+                }
+              }}
+            />
+          </CardContent>
+        </Card>
 
         {/* ---------------------------------------------------------------- */}
         <Card>

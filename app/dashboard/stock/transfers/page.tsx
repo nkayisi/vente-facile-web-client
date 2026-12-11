@@ -1,7 +1,7 @@
 "use client";
 
 import { messageDeRefus } from "@/lib/perimeter-refusal";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
@@ -61,8 +61,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/format";
-import { getProduct, Product } from "@/actions/products.actions";
+import { checkAvailability, getProduct, Product } from "@/actions/products.actions";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { RendreDisponibleIci } from "@/components/products/rendre-disponible-ici";
 import { createProductSearchHandler } from "@/lib/product-search";
+import { retenirArticles } from "@/lib/articles-trouves";
 import { getPackaging, formatPackagedSplit } from "@/lib/packaging";
 import {
   afficherPartage,
@@ -129,6 +132,7 @@ export default function TransfersPage() {
   // Dialog states
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const queryClient = useQueryClient();
 
   // Form state
   const [formData, setFormData] = useState<CreateStockTransferData>({
@@ -193,20 +197,19 @@ export default function TransfersPage() {
   const recap = resumeConversion(saisie, "transférez");
   const alerte = alerteDisponible(saisie, disponible);
 
-  const searchProducts = useCallback(
-    async (query: string) => {
-      if (!session?.accessToken || !organization) return [];
-      return createProductSearchHandler(session.accessToken, organization.id, {
-        onResults: results => {
-          setProducts(prev => {
-            const existingIds = new Set(prev.map(p => p.id));
-            const newProducts = results.filter(p => !existingIds.has(p.id));
-            return newProducts.length > 0 ? [...prev, ...newProducts] : prev;
-          });
-        },
-      })(query);
-    },
-    [session?.accessToken, organization]
+  // Les articles DISPONIBLES dans l'entrepôt source, page par page : on
+  // n'expédie que ce qu'il vend. La destination, elle, est contrôlée par le
+  // serveur à la création, qui nomme les articles qu'elle ne vend pas.
+  const sourceDuTransfert = formData.source_warehouse;
+  const searchProducts = useMemo(
+    () =>
+      session?.accessToken && organization
+        ? createProductSearchHandler(session.accessToken, organization.id, {
+            perimetre: { entrepot: sourceDuTransfert },
+            onResults: results => setProducts(prev => retenirArticles(prev, results)),
+          })
+        : async () => [],
+    [session?.accessToken, organization, sourceDuTransfert]
   );
 
   // Fetch data
@@ -404,6 +407,39 @@ export default function TransfersPage() {
       items: formData.items.filter((_, i) => i !== index),
     });
   };
+
+  // ┌────────────────────────────────────────────────────────────────────────┐
+  // │ LA DESTINATION DOIT VENDRE CE QU'ON LUI EXPÉDIE.                       │
+  // │                                                                        │
+  // │ Le serveur refuse à la création un transfert dont un article n'est pas │
+  // │ disponible à destination (décision 11). On le vérifie dès que les      │
+  // │ lignes et la destination sont connues, pour le dire AVANT l'envoi, et  │
+  // │ proposer de l'y rendre disponible à qui en a le droit.                 │
+  // └────────────────────────────────────────────────────────────────────────┘
+  const destinationDuTransfert = formData.destination_warehouse;
+  const articlesDuTransfert = useMemo(
+    () => [...new Set(formData.items.map((i) => i.product))].sort(),
+    [formData.items]
+  );
+  const verification = useQuery({
+    queryKey: ["transfert-destination", organization?.id, destinationDuTransfert, articlesDuTransfert],
+    queryFn: async () => {
+      const r = await checkAvailability(
+        session?.accessToken ?? "",
+        organization?.id ?? "",
+        destinationDuTransfert,
+        articlesDuTransfert
+      );
+      if (!r.success || !r.data) throw new Error(r.message);
+      return r.data;
+    },
+    enabled: Boolean(
+      showCreateDialog && session?.accessToken && organization?.id &&
+        destinationDuTransfert && articlesDuTransfert.length > 0
+    ),
+  });
+  const indisponiblesADestination =
+    destinationDuTransfert && articlesDuTransfert.length > 0 ? verification.data?.indisponibles ?? [] : [];
 
   // Handle form submit
   const handleSubmit = async (e: React.FormEvent) => {
@@ -781,6 +817,8 @@ export default function TransfersPage() {
 
               <SearchableSelectAsync
                 onSearch={searchProducts}
+                resetKey={formData.source_warehouse}
+                disabled={!formData.source_warehouse}
                 value={newItem.product || undefined}
                 onValueChange={value => {
                   setNewItem({
@@ -905,13 +943,26 @@ export default function TransfersPage() {
               />
             </div>
 
+            {verification.data ? (
+              <RendreDisponibleIci
+                articles={indisponiblesADestination}
+                entrepot={verification.data.warehouse}
+                peutGerer={verification.data.peut_gerer_ici}
+                onFait={() =>
+                  void queryClient.invalidateQueries({ queryKey: ["transfert-destination"] })
+                }
+              />
+            ) : null}
+
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setShowCreateDialog(false)}>
                 Annuler
               </Button>
               <Button
                 type="submit"
-                disabled={isSubmitting || formData.items.length === 0}
+                disabled={
+                  isSubmitting || formData.items.length === 0 || indisponiblesADestination.length > 0
+                }
                 className="bg-orange-500 hover:bg-orange-600"
               >
                 {isSubmitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}

@@ -22,14 +22,25 @@ import { PackagePlus } from "lucide-react";
 import { usePermissions } from "@/components/auth/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { lienCreationArticle, preRemplissageDeCreation } from "@/lib/products/terme-creation";
+import { PAS_DISPONIBLE_ICI, proposerCreation } from "@vente-facile/core";
 
 export function CreateProductSuggestion({
   terme,
   scanne = false,
   origine,
+  entrepot,
+  ailleurs,
   className,
 }: {
   terme: string;
+  /** L'entrepôt du contexte : coché d'office sur la page de création. */
+  entrepot?: string | null;
+  /**
+   * Combien d'articles correspondent AILLEURS (`ailleurs` de la liste). Un
+   * article qui existe ailleurs se rend disponible, il ne se recrée pas : la
+   * suggestion n'est proposée que si rien ne correspond nulle part.
+   */
+  ailleurs?: number | null;
   /** Le terme sort d'un scanner : c'est un code, même alphanumérique. */
   scanne?: boolean;
   /**
@@ -41,8 +52,13 @@ export function CreateProductSuggestion({
   className?: string;
 }) {
   const { hasPermission } = usePermissions();
-  const lien = lienCreationArticle(terme, { scanne, origine });
+  const lien = lienCreationArticle(terme, { scanne, origine, entrepot });
   const pre = preRemplissageDeCreation(terme, scanne);
+  // L'article existe dans un autre entrepôt : on le DIT, pour tous, au lieu
+  // d'un « aucun article » qui ferait chercher une faute de frappe.
+  if (!proposerCreation({ trouves: 0, ailleurs })) {
+    return <p className="text-xs text-muted-foreground">{PAS_DISPONIBLE_ICI}</p>;
+  }
   if (!lien || !pre || !hasPermission("products.create")) return null;
 
   const libelle =

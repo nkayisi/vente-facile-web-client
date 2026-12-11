@@ -41,11 +41,33 @@ function Pastille({ color }: { color?: string }) {
  */
 export type AsyncSearchResult =
   | AsyncSelectOption[]
-  | { options: AsyncSelectOption[]; total?: number }
+  | {
+      options: AsyncSelectOption[]
+      total?: number
+      /** Une page de plus existe : la liste propose « Voir plus ». */
+      suivante?: boolean
+      /**
+       * Une recherche DANS un entrepôt : combien d'articles correspondent
+       * ailleurs. Lu par `emptyAction` (« Créer cet article » seulement à zéro).
+       */
+      ailleurs?: number
+    }
+
+export interface ResultatLu {
+  options: AsyncSelectOption[]
+  total?: number
+  suivante?: boolean
+  ailleurs?: number
+}
 
 /** Une recherche rend des options seules, ou des options avec leur total : on lit l'une ou l'autre. */
-export function lireResultat(r: AsyncSearchResult): { options: AsyncSelectOption[]; total?: number } {
+export function lireResultat(r: AsyncSearchResult): ResultatLu {
   return Array.isArray(r) ? { options: r } : r
+}
+
+/** La page demandée par une recherche : 1 pour la première, puis « Voir plus ». */
+export interface ContexteDeRecherche {
+  page: number
 }
 
 interface SearchableSelectAsyncProps {
@@ -57,7 +79,12 @@ interface SearchableSelectAsyncProps {
    * devoir maintenir un cache parallèle d'options côté caller.
    */
   onSelectOption?: (option: AsyncSelectOption) => void
-  onSearch: (query: string) => Promise<AsyncSearchResult>
+  /**
+   * La recherche, page par page. Une recherche qui rend `suivante: true` fait
+   * paraître « Voir plus », qui demande la page suivante du MÊME terme : aucune
+   * recherche ne s'arrête à la première page.
+   */
+  onSearch: (query: string, contexte: ContexteDeRecherche) => Promise<AsyncSearchResult>
   initialOptions?: AsyncSelectOption[]
   placeholder?: string
   searchPlaceholder?: string
@@ -85,9 +112,10 @@ interface SearchableSelectAsyncProps {
   resetKey?: string
   /**
    * Ce que la liste propose quand une recherche ne trouve rien : typiquement
-   * « Créer cet article ». Reçoit le terme tapé ; rien n'est rendu sans terme.
+   * « Créer cet article ». Reçoit le terme tapé et le dernier résultat lu
+   * (`ailleurs` compris) ; rien n'est rendu sans terme.
    */
-  emptyAction?: (terme: string) => React.ReactNode
+  emptyAction?: (terme: string, resultat: ResultatLu) => React.ReactNode
 }
 
 export function SearchableSelectAsync({
@@ -110,12 +138,20 @@ export function SearchableSelectAsync({
   const [isSearching, setIsSearching] = React.useState(false)
   const [searchQuery, setSearchQuery] = React.useState("")
   const [total, setTotal] = React.useState<number | undefined>(undefined)
+  const [page, setPage] = React.useState(1)
+  const [suivante, setSuivante] = React.useState(false)
+  const [ailleurs, setAilleurs] = React.useState<number | undefined>(undefined)
+  const [chargeLaSuite, setChargeLaSuite] = React.useState(false)
   const debounceRef = React.useRef<NodeJS.Timeout | null>(null)
   const hasLoadedInitial = React.useRef(false)
   // ⚠ LA DERNIÈRE DEMANDE GAGNE, PAS LA DERNIÈRE RÉPONSE. Taper « co » puis
   // « coca » envoie deux recherches au serveur ; si la première revient après
   // la seconde, elle remplaçait les bons résultats par ceux de « co ».
   const derniereDemande = React.useRef(0)
+  // Le terme dont la PREMIÈRE page est à l'écran : « Voir plus » demande la
+  // suite de CE terme, jamais d'un terme tapé dont la recherche attend encore
+  // son délai (la page 2 de « coca » s'ajouterait sous les résultats de « co »).
+  const termeAffiche = React.useRef("")
 
   // Mettre à jour les options initiales quand elles changent
   React.useEffect(() => {
@@ -136,10 +172,27 @@ export function SearchableSelectAsync({
     if (derniereCle.current === resetKey) return
     derniereCle.current = resetKey
     hasLoadedInitial.current = false
+    // Une demande partie sous l'ancienne clé ne doit plus rien écrire.
+    derniereDemande.current++
+    termeAffiche.current = ""
+    setIsSearching(false)
+    setChargeLaSuite(false)
     setOptions(initialOptions)
     setTotal(undefined)
+    setPage(1)
+    setSuivante(false)
+    setAilleurs(undefined)
     setSearchQuery("")
   }, [resetKey, initialOptions])
+
+  /** Retient ce qu'une première page dit d'elle-même. */
+  const retenirPage = React.useCallback((terme: string, lu: ResultatLu) => {
+    termeAffiche.current = terme
+    setTotal(lu.total)
+    setPage(1)
+    setSuivante(Boolean(lu.suivante))
+    setAilleurs(lu.ailleurs)
+  }, [])
 
   // Charger les options initiales quand le popover s'ouvre pour la première fois
   React.useEffect(() => {
@@ -147,10 +200,11 @@ export function SearchableSelectAsync({
       hasLoadedInitial.current = true
       setIsSearching(true)
       const demande = ++derniereDemande.current
-      onSearch("").then(brut => {
+      onSearch("", { page: 1 }).then(brut => {
         if (demande !== derniereDemande.current) return
-        const { options: results, total: trouves } = lireResultat(brut)
-        setTotal(trouves)
+        const lu = lireResultat(brut)
+        const results = lu.options
+        retenirPage("", lu)
         setOptions(prev => {
           const existingValues = new Set(prev.map(o => o.value))
           const newResults = results.filter(o => !existingValues.has(o.value))
@@ -160,7 +214,7 @@ export function SearchableSelectAsync({
         if (demande === derniereDemande.current) setIsSearching(false)
       })
     }
-  }, [open, onSearch])
+  }, [open, onSearch, retenirPage])
 
   const selectedOption = options.find((option) => option.value === value)
 
@@ -175,10 +229,11 @@ export function SearchableSelectAsync({
       setIsSearching(true)
       const demande = ++derniereDemande.current
       try {
-        const brut = await onSearch(query)
+        const brut = await onSearch(query, { page: 1 })
         if (demande !== derniereDemande.current) return
-        const { options: results, total: trouves } = lireResultat(brut)
-        setTotal(trouves)
+        const lu = lireResultat(brut)
+        const results = lu.options
+        retenirPage(query, lu)
         setOptions(prev => {
           // Garder l'option actuellement sélectionnée + les nouveaux résultats
           const selected = prev.find(o => o.value === value)
@@ -192,7 +247,31 @@ export function SearchableSelectAsync({
         if (demande === derniereDemande.current) setIsSearching(false)
       }
     }, debounceMs)
-  }, [onSearch, debounceMs, value])
+  }, [onSearch, debounceMs, value, retenirPage])
+
+  // « Voir plus » : la page suivante du terme AFFICHÉ, ajoutée sous les autres.
+  // Elle prolonge la demande en cours sans en ouvrir une nouvelle : une frappe
+  // entre-temps l'invalide (la dernière demande gagne), et elle-même n'invalide
+  // pas une recherche partie, dont le tourniquet resterait sinon allumé.
+  const voirPlus = React.useCallback(async () => {
+    const demande = derniereDemande.current
+    setChargeLaSuite(true)
+    try {
+      const lu = lireResultat(await onSearch(termeAffiche.current, { page: page + 1 }))
+      if (demande !== derniereDemande.current) return
+      setPage(p => p + 1)
+      setSuivante(Boolean(lu.suivante))
+      if (lu.total !== undefined) setTotal(lu.total)
+      setOptions(prev => {
+        const deja = new Set(prev.map(o => o.value))
+        return [...prev, ...lu.options.filter(o => !deja.has(o.value))]
+      })
+    } finally {
+      // Toujours : une recherche partie pendant la suite la rend caduque, et
+      // un bouton resté en chargement ne se rouvrirait plus.
+      setChargeLaSuite(false)
+    }
+  }, [onSearch, page])
 
   // Cleanup debounce on unmount
   React.useEffect(() => {
@@ -249,7 +328,9 @@ export function SearchableSelectAsync({
                 <CommandEmpty>
                   {emptyMessage}
                   {emptyAction && searchQuery.trim() ? (
-                    <div className="mt-3 flex justify-center">{emptyAction(searchQuery)}</div>
+                    <div className="mt-3 flex justify-center">
+                      {emptyAction(searchQuery, { options, total, suivante, ailleurs })}
+                    </div>
                   ) : null}
                 </CommandEmpty>
                 <CommandGroup>
@@ -274,6 +355,23 @@ export function SearchableSelectAsync({
                     </CommandItem>
                   ))}
                 </CommandGroup>
+                {suivante ? (
+                  <div className="px-2 pb-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full"
+                      disabled={chargeLaSuite}
+                      // La liste garde le focus : un clic ne doit pas fermer le choix.
+                      onMouseDown={e => e.preventDefault()}
+                      onClick={voirPlus}
+                    >
+                      {chargeLaSuite ? <Loader2 className="size-4 animate-spin" /> : null}
+                      Voir plus
+                    </Button>
+                  </div>
+                ) : null}
                 <PlusQueLaListe montres={options.length} total={total} className="px-3 py-2" />
               </>
             )}

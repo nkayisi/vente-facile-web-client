@@ -52,12 +52,24 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useEntrepots } from "@/hooks/use-entrepots";
+import {
   CHAMPS_ENTREPOT_DU_GERANT,
   CHAMPS_ENTREPOT_DU_PROPRIETAIRE,
   champsModifies,
+  libelleEntrepot,
 } from "@/lib/stock/entrepots";
 
 type Formulaire = Required<Pick<CreateWarehouseData, "name" | "code" | "address" | "is_default" | "is_active">>;
+
+/** La valeur du choix « aucun article au départ » (un `Select` n'accepte pas la chaîne vide). */
+const SANS_COPIE = "__vide__";
 
 function depuis(entrepot: Warehouse | null): Formulaire {
   return {
@@ -93,6 +105,9 @@ export function WarehouseFormDialog({
   const [formulaire, setFormulaire] = useState<Formulaire>(() => depuis(entrepot));
   const [envoi, setEnvoi] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
+  // Un entrepôt neuf démarre VIDE, ou avec les articles d'un entrepôt existant.
+  const [copieDe, setCopieDe] = useState<string>(SANS_COPIE);
+  const { tous: entrepotsLisibles } = useEntrepots({ liste: entrepot === null });
 
   const proprietaire = isRole("owner");
   const creation = entrepot === null;
@@ -113,7 +128,11 @@ export function WarehouseFormDialog({
     setRefus(null);
     try {
       if (entrepot === null) {
-        const r = await createWarehouse(session.accessToken, organization.id, formulaire);
+        const r = await createWarehouse(session.accessToken, organization.id, {
+          ...formulaire,
+          assortiment_initial:
+            copieDe === SANS_COPIE ? { mode: "vide" } : { mode: "copie", depuis: copieDe },
+        });
         if (!r.success) {
           relireSiRefus(r);
           setRefus(r.message || "La création a été refusée.");
@@ -227,6 +246,25 @@ export function WarehouseFormDialog({
               />
             </div>
           </div>
+
+          {creation && (
+            <div className="space-y-2">
+              <Label htmlFor="entrepot-assortiment">Articles disponibles</Label>
+              <Select value={copieDe} onValueChange={(v) => setCopieDe(v)}>
+                <SelectTrigger id="entrepot-assortiment" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={SANS_COPIE}>Aucun au départ</SelectItem>
+                  {entrepotsLisibles.map((w) => (
+                    <SelectItem key={w.id} value={w.id}>
+                      Ceux de {libelleEntrepot(w, "lecture")}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           {desactivation && (
             <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
